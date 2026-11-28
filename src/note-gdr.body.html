@@ -121,6 +121,57 @@
     <p class="label">DISTANCE</p>
     <h2>能不能走直达，先看网卡离 GPU 多远</h2>
     <p class="lead">直达要求两个设备在 PCIe 上够近。NCCL 把“多近”分成几级，并用 <code>NCCL_NET_GDR_LEVEL</code> 规定网卡与 GPU 之间允许的最大距离，超出就不用 GPUDirect RDMA。不设置时，NCCL 按架构和环境自己选。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 424" role="img" aria-label="一台假设的双路服务器：GPU0 到四块网卡的距离依次是 PIX、PXB、PHB、SYS" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<text x="10" y="22" font-size="13" font-weight="700" fill="#64748b">示意：为了把四级都画出来而假设的一台机器，只看 GPU0 到各块网卡的距离</text>
+<rect x="10" y="36" width="520" height="326" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="24" y="54" font-size="11" fill="#94a3b8">NUMA 节点 0</text>
+<rect x="640" y="36" width="250" height="326" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="654" y="54" font-size="11" fill="#94a3b8">NUMA 节点 1</text>
+<g stroke="#94a3b8" stroke-width="2" fill="none">
+<path d="M480 84 H660"/>
+<path d="M210 104 V150"/><path d="M210 190 L110 225"/><path d="M210 190 L310 225"/>
+<path d="M110 265 L65 310"/><path d="M110 265 L155 310"/><path d="M310 265 V310"/>
+<path d="M440 104 V310"/><path d="M765 104 V310"/>
+</g>
+<text x="570" y="76" font-size="11" text-anchor="middle" fill="#64748b">CPU 间互联</text>
+<rect x="120" y="64" width="360" height="40" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="300" y="89" font-size="13" font-weight="700" text-anchor="middle" fill="#b45309">CPU 0 · 根复合体</text>
+<rect x="660" y="64" width="210" height="40" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="765" y="89" font-size="13" font-weight="700" text-anchor="middle" fill="#b45309">CPU 1 · 根复合体</text>
+<rect x="140" y="150" width="140" height="40" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.6"/>
+<text x="210" y="175" font-size="12.5" font-weight="700" text-anchor="middle" fill="#475569">PCIe 交换芯片</text>
+<rect x="40" y="225" width="140" height="40" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.6"/>
+<text x="110" y="250" font-size="12.5" font-weight="700" text-anchor="middle" fill="#475569">交换芯片 A</text>
+<rect x="240" y="225" width="140" height="40" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.6"/>
+<text x="310" y="250" font-size="12.5" font-weight="700" text-anchor="middle" fill="#475569">交换芯片 B</text>
+<rect x="25" y="310" width="80" height="40" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="2"/>
+<text x="65" y="335" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU0</text>
+<rect x="115" y="310" width="80" height="40" rx="8" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="155" y="335" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">网卡 0</text>
+<rect x="270" y="310" width="80" height="40" rx="8" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="310" y="335" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">网卡 1</text>
+<rect x="400" y="310" width="80" height="40" rx="8" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="440" y="335" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">网卡 2</text>
+<rect x="725" y="310" width="80" height="40" rx="8" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="765" y="335" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">网卡 3</text>
+<rect x="127" y="370" width="56" height="22" rx="11" fill="#fff" stroke="#0d9488" stroke-width="1.6"/>
+<text x="155" y="386" font-size="12" font-weight="700" text-anchor="middle" fill="#0d9488">PIX</text>
+<text x="155" y="410" font-size="11.5" text-anchor="middle" fill="#475569">同一交换芯片下</text>
+<rect x="282" y="370" width="56" height="22" rx="11" fill="#fff" stroke="#0369a1" stroke-width="1.6"/>
+<text x="310" y="386" font-size="12" font-weight="700" text-anchor="middle" fill="#0369a1">PXB</text>
+<text x="310" y="410" font-size="11.5" text-anchor="middle" fill="#475569">多跳，不过 CPU</text>
+<rect x="412" y="370" width="56" height="22" rx="11" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
+<text x="440" y="386" font-size="12" font-weight="700" text-anchor="middle" fill="#b45309">PHB</text>
+<text x="440" y="410" font-size="11.5" text-anchor="middle" fill="#475569">要过 CPU 根复合体</text>
+<rect x="737" y="370" width="56" height="22" rx="11" fill="#fff" stroke="#b91c1c" stroke-width="1.6"/>
+<text x="765" y="386" font-size="12" font-weight="700" text-anchor="middle" fill="#b91c1c">SYS</text>
+<text x="765" y="410" font-size="11.5" text-anchor="middle" fill="#475569">还要跨 CPU 互联</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>设备按 PCIe 的树形连接。从 GPU0 出发，往上走到两者共同的节点，再往下走到网卡，沿途经过的东西越多，级别越远：PIX、PXB、PHB、SYS 依次越来越远。</figcaption>
+    </figure>
     <table class="tbl nowrap-1">
       <thead>
         <tr><th>路径类型</th><th>网卡和 GPU 的关系</th><th>设为这一级时</th></tr>
@@ -133,7 +184,11 @@
         <tr><td>SYS</td><td>跨 NUMA 节点，经过 CPU 间互联（QPI、UPI 一类）</td><td>使用，最远，总是开启</td></tr>
       </tbody>
     </table>
-    <p>这就是 <a href="01-overview.html">缺口链全貌</a> 里“拓扑分级不达标”的来由：每块 GPU 配哪块网卡，决定了它们落在哪一级；落在门限之外，这条通路就不走直达。</p>
+    <div class="callout teal">
+      <p class="t">例：同一块 GPU，两种配法</p>
+      <p>按上图，假设 GPU0 配的是网卡 0：落在 PIX，门限设在哪一级它都能直达。如果配到的是网卡 3：落在 SYS，门限设为 PHB 时，这条通路就不走直达，数据回到先落进主机内存的老路。</p>
+      <p>这就是 <a href="01-overview.html">缺口链全貌</a> 里“拓扑分级不达标”的来由：每块 GPU 配哪块网卡，决定了它们落在哪一级。图里的机器是假设的，真实机型的网卡数量和挂法各不相同，可以用 <code>nvidia-smi topo -mp</code> 查自己机器上 GPU 与网卡的关系。</p>
+    </div>
   </div>
 </section>
 
@@ -174,7 +229,7 @@
       </div>
       <div class="card teal">
         <h3><span class="n">2</span>Pod 拿到哪块网卡，决定了距离</h3>
-        <p>如果每个 GPU 配一块 VF（见 <a href="note-sriov.html">SR-IOV</a>），那么 GPU 和 VF 怎么配对，就是在决定它们落在 PIX、PXB 还是更远。配错，直达可能已经关闭。<a href="01-overview.html">缺口链全貌</a>把它列为验收时要查的静默降级。</p>
+        <p>如果每个 GPU 配一块 VF（见 <a href="note-sriov.html">SR-IOV</a>），那么 GPU 和 VF 怎么配对，就是在决定它们落在 PIX、PXB 还是更远（见上一节的例子）。配错，直达可能已经关闭。<a href="01-overview.html">缺口链全貌</a>把它列为验收时要查的静默降级。</p>
       </div>
     </div>
   </div>
@@ -205,6 +260,7 @@
         <li>取自 NVIDIA：CUDA 文档里的《GPUDirect RDMA》概览（BAR、地址翻译、与普通 DMA 的类比、根复合体限制）；NCCL 用户指南的环境变量（<code>NCCL_NET_GDR_LEVEL</code>、<code>NCCL_NET_GDR_READ</code>、路径类型）与 GPU 故障排查章节（IOMMU、ACS、虚拟机里的 ATS）；GPU Operator 文档（DMA-BUF 与 nvidia-peermem）；网卡厂商的 GPU 集群网络指南（ACS 与 IOMMU 的设置建议）。</li>
         <li>“早期版本数据先进 CPU 内存再进网卡”来自 NCCL 文档对 <code>NCCL_NET_GDR_READ</code> 的说明，对象是发送方向；本页不给版本号，具体默认值以你所用版本的文档为准。</li>
         <li>CUDA 文档把“同一上游根复合体”列为限制，NCCL 则允许把距离放宽到 SYS；两者口径不同，本页如实并列，不判断某个具体平台能否在更远的级别上直达。</li>
+        <li>距离一节的图是为说明四级而假设的拓扑，不对应任何具体机型；“门限设为 PHB 时 SYS 不走直达”是按 <code>NCCL_NET_GDR_LEVEL</code> 的定义推出的例子。<code>nvidia-smi topo -mp</code> 取自 NVIDIA GPUDirect Storage 配置指南，其图例在 PHB 与 SYS 之间还有一级 NODE（同一 NUMA 节点内跨多个主桥），NCCL 文档列出的路径类型里没有这一级，本页按 NCCL 文档的五级讲，两者对照时以所用版本的文档为准。</li>
         <li>“隔离与直达在这里拉扯”和“落脚的代价”是依据上述机制做的归纳，不是出处原话；本页没有性能数字，GPUDirect Storage 不在范围内。</li>
       </ul>
     </footer>
