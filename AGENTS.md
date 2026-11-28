@@ -1,0 +1,64 @@
+# AGENTS.md
+
+chip-to-cluster：AI 算力与 Kubernetes 生态的个人技术研究总结。站点是**自包含单文件 HTML**，
+发布在 Cloudflare Workers 静态资源。主要由 AI Agent 编写与维护，kitsnail 决策与把关。
+
+## 命令（改完必须跑）
+
+```bash
+npm ci                                  # 首次：安装固定版本的 wrangler
+npm run build                           # python3 -I tools/build.py：src/ → public/
+npm run check:deploy                    # 构建 + wrangler deploy --dry-run，不上传
+python3 -I tools/build.py --out /tmp/x  # 与 public/ 做 diff -r，核对逐字节可复现
+python3 -m http.server -d public 8000   # 本地预览
+```
+
+## 仓库地图
+
+- `src/<页名>.body.html`：页面正文，**唯一手写的地方**。`src/shared/base.css` 共享样式，
+  `src/<页名>.extra.css` 可选。`src/_templates/` 是页型模板，复制后删注释再用。
+- `tools/build.py`：构建，含页面表 `PAGES` 与自包含守卫。`wrangler.jsonc`：站点行为。
+- `public/`：构建产物，已 gitignore，**不要手改**。
+- 入口页 `00-index` 输出为 `index.html`，其余同名输出。部署细节与 dashboard 设置见 `README.md`。
+
+## 新增一页
+
+1. 编号落在下表区间内，复制对应模板到 `src/<编号>-<名>.body.html`。
+2. 在 `tools/build.py` 的 `PAGES` 登记标题；入口页补链接。
+3. 跑上面的命令；`01-overview` 里指向未写页面（02、10–13、21、22、30）的链接是已知状态，
+   写出对应页后自然生效，不要为了消除它们而删链接。
+
+| 区间 | 用途 | 页型模板 |
+| --- | --- | --- |
+| `00` | 入口：你现在要做什么 | `index.html` |
+| `01–09` | 全景：为什么是这样、终态参考架构 | `overview`、`reference` |
+| `10–19` | 决策：判据、备选、代价 | `decision` |
+| `20–29` | 手册：落地、验收、排障 | `runbook`、`troubleshooting` |
+| `30–89` | 速查：术语、参数表 | 视内容而定 |
+| `90–99` | 出处：论断来源与口径 | — |
+
+## 内容硬规则
+
+- 不得把任何一个具体项目的规格当前提，节点形态一律用参数。
+- 具体数字只允许出现在**带来源的实测**里，并写明测量配置。
+- 论断范围不超出证据；官方沉默处不补全。逐字引用官方文档须标明来源，二手来源须标注为二手。
+- 页型骨架顺序：一句话 → 总图 → 逐格说明 → 速查 → 页脚「来源与口径」。
+- 图为主、文字为辅；认知页零行内证据标记；不放教学外壳。
+- 组件名在「缺口」处才出场，绝不在标题里当既成事实。
+- **零 `<script>`、零外链。** 构建守卫会拒绝违反者，不要绕过它。
+
+## 变更流程
+
+1. 一个问题一个 PR，分支基于最新 `origin/main`。文档与代码在同一个 PR 里同步。
+2. 提交信息用 Conventional Commits。署名只用 kitsnail 身份，**不加** `Co-Authored-By`、
+   `Assisted-by` 或 “Generated with” 之类的行，PR 正文同理。
+3. 先复现再修复。PR 正文写动机、范围、验证证据（命令与输出），并标明已验证 / 未验证。
+4. 检查全绿后 squash 合并，然后核对：`git diff origin/main <已验证分支>` 无差异、`main` 的生产构建
+   success、线上用 `curl --noproxy '*'` 直连核对状态码与大小（本机代理会静默返回空正文）。
+5. 检查红了不合并。Cloudflare 构建日志只在 dashboard，请 kitsnail 导出到 `.logs/`（已本地排除）。
+
+## 边界
+
+- **自主**：读、本地构建、起草、在分支上提交、跑检查、开 PR、检查全绿后合并。
+- **先问**：仓库可见性与设置、分支保护、凭据；需要取舍的决策项——先给 2 到 3 个方案和推荐，等决定。
+- **禁止**：凭据入库、直推 `main` 或强推、绕过构建守卫、编造出处、手改 `public/`。
