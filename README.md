@@ -88,3 +88,7 @@ npm run check:deploy                   # 构建 + wrangler deploy --dry-run，�
 - 任何外部引用：`href="http…`、`src="http…`、`url(http…`、`@import`
 
 这条守卫是自包含承诺的执行者，不要绕过它。
+
+## 许可
+
+本仓库的内容与构建脚本统一采用 [CC BY 4.0](LICENSE) 授权：可自由转载、改编，但须署名 kitsnail 并注明所作修改。
