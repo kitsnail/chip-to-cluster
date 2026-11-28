@@ -41,7 +41,10 @@ python3 -m http.server -d public 8000  # 本地预览 http://localhost:8000
 
 线上地址：<https://chip-to-cluster.kitsnail87.workers.dev>
 
-**部署配置的唯一来源是仓库根目录的 `wrangler.jsonc`** —— assets 目录、404 兜底、URL 规范化都写在那里，dashboard 不必另设。Cloudflare 连上本仓库后需要填的只剩：
+**部署配置分两处，缺一不可：**
+
+- **仓库里的 `wrangler.jsonc`** —— assets 目录、404 兜底、URL 规范化。随代码走，可审查、可回滚。
+- **dashboard → Settings → Build** —— 构建命令与部署命令。这两项 Cloudflare 只从 dashboard 读，`wrangler.jsonc` 里写不了。
 
 | 设置项 | 值 |
 | --- | --- |
@@ -49,6 +52,15 @@ python3 -m http.server -d public 8000  # 本地预览 http://localhost:8000
 | 构建命令 | `python3 -I tools/build.py` |
 | 部署命令 | `npx wrangler deploy` |
 | 根目录 | 留空（仓库根） |
+
+⚠️ **构建命令不是可选项，漏了必炸。** `public/` 是构建产物、不入库，全新 checkout 里并不存在；构建命令没有默认值。两者相加的结果是 wrangler 对着不存在的 `assets.directory` 当场退出，构建在同一秒内失败：
+
+```
+✘ ERROR The directory specified by the "assets.directory" field in your
+  configuration file does not exist: <checkout>/public
+```
+
+这是复现过的：全新 checkout 直接 `npx wrangler deploy --dry-run` 即得此错；先跑 `python3 -I tools/build.py` 再跑同一条命令，则读出 3 个文件、退出码 0。
 
 构建镜像 v3（默认）预装 **Python 3.13.3**，本脚本只用标准库，无需任何依赖安装。
 
