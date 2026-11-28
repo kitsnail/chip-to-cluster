@@ -141,6 +141,41 @@
     <p class="label">COST OF LOSSLESS</p>
     <h2>用 PFC 换来的“不丢”，会换成别的麻烦</h2>
     <p class="lead">PFC 靠暂停上游来避免丢包，可暂停会向上游一层层传，传成环就是死锁。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 290" role="img" aria-label="四台交换机依次向对方发暂停帧，连成一个环，每一台都在等叫停自己的那一台腾出空间，谁也动不了" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#be123c"/></marker></defs>
+<text x="10" y="22" font-size="13" font-weight="700" fill="#64748b">示意：暂停帧在四台交换机之间连成一个环</text>
+<rect x="60" y="56" width="130" height="46" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="125" y="85" font-size="14" font-weight="700" text-anchor="middle" fill="#475569">交换机 A</text>
+<rect x="300" y="56" width="130" height="46" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="365" y="85" font-size="14" font-weight="700" text-anchor="middle" fill="#475569">交换机 B</text>
+<rect x="300" y="196" width="130" height="46" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="365" y="225" font-size="14" font-weight="700" text-anchor="middle" fill="#475569">交换机 C</text>
+<rect x="60" y="196" width="130" height="46" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="125" y="225" font-size="14" font-weight="700" text-anchor="middle" fill="#475569">交换机 D</text>
+<g stroke="#be123c" stroke-width="2.5" fill="none">
+<path d="M192 79 H296" marker-end="url(#ar)"/>
+<path d="M365 104 V192" marker-end="url(#ar)"/>
+<path d="M298 219 H194" marker-end="url(#ar)"/>
+<path d="M125 194 V106" marker-end="url(#ar)"/>
+</g>
+<g font-size="11.5" fill="#be123c">
+<text x="245" y="70" text-anchor="middle">A 叫 B 停发</text>
+<text x="375" y="153">B 叫 C 停发</text>
+<text x="245" y="212" text-anchor="middle">C 叫 D 停发</text>
+<text x="135" y="153">D 叫 A 停发</text>
+</g>
+<text x="500" y="70" font-size="13.5" font-weight="700" fill="#be123c">为什么成了死局</text>
+<text x="500" y="102" font-size="13" fill="#475569">1. 环上每一台，都被前一台叫停了发送</text>
+<text x="500" y="132" font-size="13" fill="#475569">2. 每一台要继续发，得等叫停它的那台先腾出空间</text>
+<text x="500" y="162" font-size="13" fill="#475569">3. 可那一台自己也被叫停着，腾不出空间</text>
+<text x="500" y="192" font-size="13" font-weight="700" fill="#be123c">4. 没有一台能先动，这一圈就永远卡住</text>
+<text x="500" y="236" font-size="11.5" fill="#64748b">箭头指向被叫停的一方。InfiniBand 的“信用环”是同一个形状。</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>顺着红箭头走一圈，回到起点。微软遇到的死锁就是这个形状，那次的四台交换机在原文里记作 T1、La、T0、Lb。</figcaption>
+    </figure>
     <div class="grid g2">
       <div class="card">
         <h3><span class="n">1</span>死锁</h3>
@@ -209,6 +244,7 @@
         <li>机制与定义取自：NVIDIA 的《Introduction to InfiniBand》白皮书（链路层流控、与 TCP 的对比）与“HowTo Prevent InfiniBand Credit Loops”；NVIDIA DOCA 文档（RoCEv2 封装在 UDP/IP，目的端口 4791）；NVIDIA 的“RoCE v2 Considerations”与“Introduction to Resilient RoCE”（无损与有损两种运行方式，PFC、ECN 的作用，有损模式需要网卡硬件支持，丢包后以 NACK 触发重传）；DCQCN 论文（Zhu 等，SIGCOMM 2015）。</li>
         <li>实测与现场经验取自：微软《RDMA over Commodity Ethernet at Scale》（SIGCOMM 2016）的活锁实验（两台服务器经一台交换机，每 256 个包丢 1 个，约 0.4%）、死锁与对策；Meta《RDMA over Ethernet for Distributed AI Training at Meta Scale》（SIGCOMM 2024）及其工程博客，两套集群各约 2.4 万块 GPU、400 Gbps 接入，关闭 DCQCN 的结论来自它们自己的拓扑与流量。这些数字只用来说明现象，不是本页的前提。</li>
         <li>活锁实验用的是当年那家网卡的实现，现在的网卡是否仍然如此，取决于具体型号；本页只用它说明“丢包代价取决于网卡的重传实现”。</li>
+        <li>死锁一节的环形图是示意：环的形状取自微软论文对四台交换机死锁的描述（原文记作 T1、La、T0、Lb，暂停帧在它们之间连成一个环），图里的 A、B、C、D 对应其中四台，不含原文的端口与流量细节；“InfiniBand 的信用环是同一个形状”依据 NVIDIA 文档对信用环的定义：逻辑环上的链路背压可能造成死锁。</li>
         <li>“怎么挑”一节的倾向，以及“越往左配得越少”的总结，是依据上面的机制做的归纳，不是出处里的原话。表里“信用耗尽，上游自然停发”是对信用流控的转述。</li>
         <li>范围：本页比较后端网络的三类方案；iWARP、Ultra Ethernet 等没有展开；各厂商交换机的具体配置命令不在本页内；表格中没有性能数字。</li>
       </ul>
