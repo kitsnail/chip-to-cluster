@@ -14,6 +14,7 @@ src/                源文件（唯一手写的地方）
   <页名>.extra.css    可选，内联在 base.css 之后
 tools/build.py      构建脚本：src/ → public/
 public/             构建产物（已 gitignore，Cloudflare 的发布目录）
+wrangler.jsonc      部署配置：assets 目录、404 兜底、URL 规范化
 CONTRACT.md         写作契约：口径与章节编号的唯一来源
 ```
 
@@ -34,18 +35,24 @@ python3 -m http.server -d public 8000  # 本地预览 http://localhost:8000
 | --- | --- | --- |
 | `src/00-index.body.html` | `public/index.html` | 入口页。**单独映射为 `index.html`** —— 若照原名输出成 `00-index.html`，Cloudflare 在 `/` 找不到 `index.html`，且 `/` 与 `/00-index` 会变成两份重复内容 |
 | `src/<页名>.body.html` | `public/<页名>.html` | 其余页面同名输出 |
-| `src/404.body.html` | `public/404.html` | 必须存在。Cloudflare 在找不到静态资源和 `404.html` 时，会把请求回落到根 `index.html` 并返回 **200**，坏链会静默「看起来正常」；放了根 `404.html` 就关闭该回落 |
+| `src/404.body.html` | `public/404.html` | 必须存在，且必须由 `wrangler.jsonc` 的 `assets.not_found_handling = "404-page"` 接上。文件在、配置缺，坏链得到的是 `content-length: 0` 的白页（实测）；两者齐了才返回这份页面并保留 **404** 状态码 |
 
-## 部署（Cloudflare Pages）
+## 部署（Cloudflare Workers，Git 集成）
+
+线上地址：<https://chip-to-cluster.kitsnail87.workers.dev>
+
+**部署配置的唯一来源是仓库根目录的 `wrangler.jsonc`** —— assets 目录、404 兜底、URL 规范化都写在那里，dashboard 不必另设。Cloudflare 连上本仓库后需要填的只剩：
 
 | 设置项 | 值 |
 | --- | --- |
-| 构建命令 | `python3 -I tools/build.py` |
-| 构建输出目录 | `public` |
-| 根目录 | 留空（仓库根） |
 | 生产分支 | `main` |
+| 构建命令 | `python3 -I tools/build.py` |
+| 部署命令 | `npx wrangler deploy` |
+| 根目录 | 留空（仓库根） |
 
 构建镜像 v3（默认）预装 **Python 3.13.3**，本脚本只用标准库，无需任何依赖安装。
+
+**为什么不是 Cloudflare Pages**：Pages 文档现在对新建站点明确写「For new static sites and full-stack applications, start with Cloudflare Workers」，本站在 Workers 静态资源上。成本不吃亏——官方原文「Requests to static assets are free and unlimited」，本站没有 Worker 脚本，静态请求不计入 Workers 请求额度。
 
 ## 构建期守卫
 
