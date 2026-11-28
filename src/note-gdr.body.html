@@ -183,14 +183,15 @@
 <section class="sec">
   <div class="wrap">
     <p class="label">LIMITS</p>
-    <h2>它不是处处更快</h2>
-    <table class="tbl nowrap-1">
+    <h2>直达有两个限制：不是处处能用，也不一定更快</h2>
+    <p class="lead">前面讲的都是直达的好处。选用之前还要知道它的边界：设备要够近才能用；能用的地方，也不保证每一步都比老路快。</p>
+    <table class="tbl">
       <thead>
         <tr><th>限制</th><th>说明</th></tr>
       </thead>
       <tbody>
-        <tr><td>共享根复合体</td><td>NVIDIA 的 GPUDirect RDMA 文档写明，最重要的限制是两个设备必须在同一个上游 PCIe 根复合体下；部分限制取决于平台，将来可能放宽</td></tr>
-        <tr><td>读 GPU 显存</td><td>发送时让网卡直接读 GPU 显存，在 PCIe 平台上已知可能比读 CPU 内存略慢，所以 NCCL 把它做成单独的开关 <code>NCCL_NET_GDR_READ</code>，默认值随平台而异</td></tr>
+        <tr><td>不是处处能用：要共享根复合体</td><td>NVIDIA 的 GPUDirect RDMA 文档写明，最重要的限制是两个设备必须在同一个上游 PCIe 根复合体下；部分限制取决于平台，将来可能放宽</td></tr>
+        <tr><td>不一定更快：发送时读显存</td><td>发送时让网卡直接读 GPU 显存，在 PCIe 平台上已知可能比读 CPU 内存略慢，也就是说省掉落脚不一定更快；所以 NCCL 把它做成单独的开关 <code>NCCL_NET_GDR_READ</code>，默认值随平台而异</td></tr>
       </tbody>
     </table>
   </div>
