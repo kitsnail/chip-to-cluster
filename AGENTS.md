@@ -7,6 +7,7 @@ chip-to-cluster：AI 算力与 Kubernetes 生态的个人技术研究总结。�
 
 ```bash
 npm ci                                  # 首次：安装固定版本的 wrangler
+npm test                                # 守卫与构建脚本的测试（tools/test_build.py）
 npm run build                           # python3 -I tools/build.py：src/ → public/
 npm run check:deploy                    # 构建 + wrangler deploy --dry-run，不上传
 python3 -I tools/build.py --out /tmp/x  # 与 public/ 做 diff -r，核对逐字节可复现
@@ -17,7 +18,7 @@ python3 -m http.server -d public 8000   # 本地预览
 
 - `src/<页名>.body.html`：页面正文，**唯一手写的地方**。`src/shared/base.css` 共享样式，
   `src/<页名>.extra.css` 可选。`src/_templates/` 是页型模板，复制后删注释再用。
-- `tools/build.py`：构建，含页面表 `PAGES` 与自包含守卫。`wrangler.jsonc`：站点行为。
+- `tools/build.py`：构建，含页面表 `PAGES` 与自包含守卫；`tools/test_build.py` 是守卫的测试，改守卫先改测试。`wrangler.jsonc`：站点行为。
 - `public/`：构建产物，已 gitignore，**不要手改**。
 - 入口页 `00-index` 输出为 `index.html`，其余同名输出。部署细节与 dashboard 设置见 `README.md`。
 

@@ -12,7 +12,8 @@ src/                源文件（唯一手写的地方）
   _templates/         页型模板，复制后删注释再用
   <页名>.body.html    页面正文片段
   <页名>.extra.css    可选，内联在 base.css 之后
-tools/build.py      构建脚本：src/ → public/
+tools/build.py      构建脚本：src/ → public/，含自包含守卫
+tools/test_build.py 守卫与构建脚本的测试（`npm test`）
 public/             构建产物（已 gitignore，Cloudflare 的发布目录）
 wrangler.jsonc      部署配置：assets 目录、404 兜底、URL 规范化
 package.json        固定 wrangler 与 npm 版本；`npm run build` / `npm run check:deploy`
@@ -33,6 +34,7 @@ python3 -I tools/build.py 01-overview  # 只构建指定页面
 python3 -I tools/build.py --out /tmp/x # 输出到别处（用于比对可复现性）
 python3 -m http.server -d public 8000  # 本地预览 http://localhost:8000
 npm ci                                 # 安装固定版本的 wrangler（首次）
+npm test                               # 守卫与构建脚本的测试，只用标准库
 npm run check:deploy                   # 构建 + wrangler deploy --dry-run，验证部署配置，不上传
 ```
 
@@ -85,11 +87,20 @@ npm run check:deploy                   # 构建 + wrangler deploy --dry-run，�
 
 ## 构建期守卫
 
-`tools/build.py` 会在产物里检查并**拒绝**以下内容，违反即构建失败：
+`tools/build.py` 会对每个页面的最终产物做两层检查，违反即构建失败，报错写明页名、行号与原因：
 
-- 任何 `<script`
-- 任何外部引用：`href="http…`、`src="http…`、`url(http…`、`@import`
+1. **字面子串**（保守，注释里的也算）：`<script`、`href="http`、`src="http`、`url(http`、`@import`。
+2. **按浏览器的理解解析**（标准库 `html.parser`）：
+   - 禁用标签：`script`、`iframe`、`frame`、`frameset`、`object`、`embed`、`applet`；任何 `on*` 事件处理属性。
+   - 所有 URL 类属性（`href`、`src`、`srcset`、`action`、`poster`、`data` 等）、`ping`、`<meta http-equiv=refresh>`：
+     值不得指向站外或可执行的 URL。站内相对路径、`#锚点`、`data:`、`mailto:` 放行；
+     无引号、等号两侧空格、协议相对 `//`、大小写、字符引用、制表符、反斜杠这些写法都按浏览器的解析处理。
+   - CSS（`base.css`、`extra.css`、`<style>`、行内 `style`）：不得有 `@import`，`url()` 与 `image-set()` 不得指向站外，
+     `url()` 里出现 CSS 转义则无法判定去向，同样拒绝。
 
+**已知边界**：CSS 不是完整解析，只查上述三处；站外判定只认 `data:` 与 `mailto:` 两种放行 scheme。
+
+守卫的每一种写法都由 `tools/test_build.py` 钉住（`npm test`，CI 里也会跑）。**改守卫先改测试**；
 这条守卫是自包含承诺的执行者，不要绕过它。
 
 ## 许可
