@@ -56,6 +56,8 @@ python3 -m http.server -d public 8000   # 本地预览
 4. 检查全绿后 squash 合并，然后核对：`git diff origin/main <已验证分支>` 无差异、`main` 的生产构建
    success、线上用 `curl --noproxy '*'` 直连核对状态码与大小（本机代理会静默返回空正文）。
 5. 检查红了不合并。Cloudflare 构建日志只在 dashboard，请 kitsnail 导出到 `.logs/`（已本地排除）。
+6. 需要取舍的决策项，结论落成 `docs/decisions/` 的 ADR（模板见 `template.md`）。已接受的 ADR 不改写，
+   被推翻时新增一份并把旧的状态改为 Superseded。动手前先读相关 ADR，别重新讨论已定的事。
 
 ## 边界
 
