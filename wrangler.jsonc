@@ -1,0 +1,27 @@
+// 部署配置的唯一来源。Cloudflare 的 Git 集成读本文件构建与发布，
+// 不再依赖 dashboard 里的设置项 —— 换机器、换人都应得到同样的站点。
+//
+// 注意：本文件是 jsonc，允许注释。
+{
+  // 与线上 Worker 名一致，决定 <name>.<account>.workers.dev
+  "name": "chip-to-cluster",
+
+  "compatibility_date": "2026-11-28",
+
+  "assets": {
+    // 构建产物目录，由 tools/build.py 生成（已 gitignore，不入库）
+    "directory": "./public",
+
+    // 找不到静态资源时，返回目录树中最近的 404.html，并保留 404 状态码。
+    // 官方文档（Static Site Generation (SSG) and custom 404 pages）原文：
+    //   "Configuring assets.not_found_handling to 404-page overrides the default
+    //    serving behavior of Workers for static assets."
+    // 默认值不是它。缺了这一行，坏链得到的是 content-length: 0 的白页，
+    // 而不是 public/404.html —— 这是实测过的线上行为。
+    "not_found_handling": "404-page",
+
+    // 规范 URL 不带 .html：/x 返回 200，/x.html 与 /x/ 都 307 到 /x。
+    // 这本就是默认值，显式写出是为了钉住行为，防止默认值变动。
+    "html_handling": "auto-trailing-slash"
+  }
+}

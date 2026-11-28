@@ -59,5 +59,7 @@
 
 ## 六、发布口径
 
+- 托管在 **Cloudflare Workers 静态资源**（Git 集成，生产分支 `main`），线上地址
+  <https://chip-to-cluster.kitsnail87.workers.dev>。部署配置见 `wrangler.jsonc`。
 - 仓库为**私有**，站点**公开**。源码不公开不等于站点不公开 —— 任何拿到 URL 的人都能访问。
 - 逐字引用官方文档时标明来源；二手来源必须标注为二手。
