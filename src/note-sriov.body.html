@@ -232,7 +232,7 @@
         <p>SR-IOV CNI 把分到的 VF 当成一个独立的网络接口交给容器，并给它配上自己的 MAC、VLAN 和 IP。到这里，Pod 里就有了这块网卡。</p>
       </div>
     </div>
-    <p>下面是 NVIDIA 快速入门里第 1、2 步用的一份真实策略，节选。几个字段正好对应上面的概念：</p>
+    <p>下面是 NVIDIA 快速入门里对应上面第 1、2 步的一份真实策略，节选。几个字段正好对应上面的概念：</p>
     <pre><code>kind: SriovNetworkNodePolicy
 spec:
   deviceType: netdevice
@@ -241,6 +241,24 @@ spec:
   resourceName: sriov_resource   # 第 2 步：登记成的资源名
   nicSelector:
     vendor: "15b3"</code></pre>
+    <p>第 3 步在同一份快速入门里涉及另外两个对象：附加网络由一个 <code>SriovNetwork</code> 定义，Pod 通过注解和资源请求去引用它。三份文件合起来看，有两处名字必须写得一致，哪一处对不上，链条就在那一环断掉：</p>
+    <pre><code># 附加网络（SriovNetwork）
+metadata:
+  name: sriov-rdma-network       # 名字 ①
+spec:
+  resourceName: sriov_resource   # 名字 ②：和上面策略里的 resourceName 相同
+
+# Pod
+metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/networks: sriov-rdma-network   # 引用名字 ①
+spec:
+  containers:
+  - resources:
+      requests:
+        nvidia.com/sriov_resource: "1"   # 引用名字 ②，前面带厂商域名
+      limits:
+        nvidia.com/sriov_resource: "1"</code></pre>
     <p>Pod 起来之后，该文档用 <code>ibv_devices</code> 在 Pod 里查看是否出现 RDMA 设备，来确认这条链走通了。</p>
   </div>
 </section>
@@ -267,7 +285,7 @@ spec:
       <h4>来源与口径</h4>
       <ul>
         <li>SR-IOV 的定义、PF 与 VF 的关系、Routing ID、启用方式与 <code>numvfs</code> 校验：Linux 内核文档《PCI Express I/O Virtualization Howto》。IOMMU 隔离与 IOMMU group：内核文档《VFIO》。VF 是轻量 PCIe 功能、其编号用于 IOMMU 查表、管理员经 PF 设置 VF 数量与每个 VF 的 MAC 和 VLAN：Dong 等人 2008 年的论文《SR-IOV Networking in Xen》，那是 Xen 场景下的早期设计，用于说明机制，不代表今天各网卡的具体实现。</li>
-        <li>E-Switch 的两种模式与 representor：内核文档《Devlink E-Switch Attribute》。macvlan 与 host-device 的行为：cni.dev 上两个插件的说明页。设备插件的登记、资源名格式、整数不可超分、不可在容器间共享：Kubernetes 官方《Device Plugins》。SR-IOV CNI 不创建 VF、VF 作为独立接口交给容器：sriov-cni 的 README。device plugin 通告 VF 与 PF、虚拟化环境的限制与 host-device 的推荐：sriov-network-device-plugin 的 README。节选的策略与 <code>ibv_devices</code> 验证：NVIDIA Network Operator 的“Deploy SR-IOV Network with RDMA”快速入门，配置里的数值是该文档的示例，不是推荐值。</li>
+        <li>E-Switch 的两种模式与 representor：内核文档《Devlink E-Switch Attribute》。macvlan 与 host-device 的行为：cni.dev 上两个插件的说明页。设备插件的登记、资源名格式、整数不可超分、不可在容器间共享：Kubernetes 官方《Device Plugins》。SR-IOV CNI 不创建 VF、VF 作为独立接口交给容器：sriov-cni 的 README。device plugin 通告 VF 与 PF、虚拟化环境的限制与 host-device 的推荐：sriov-network-device-plugin 的 README。节选的策略、SriovNetwork、Pod 与 <code>ibv_devices</code> 验证：NVIDIA Network Operator 的“Deploy SR-IOV Network with RDMA”快速入门，配置里的数值是该文档的示例，不是推荐值；三份对象之间“名字必须一致”，是对这份示例里名字对应关系的归纳，不是该文档的原话，示例里 Pod 申请的资源名带 <code>nvidia.com/</code> 前缀，策略里没有写，前缀怎么来的以所用版本的文档为准。</li>
         <li>设备直接访问带来更低延迟与更高带宽、高性能计算的网络适配器受益：取自内核 VFIO 文档的原话，该文档讲的是虚拟机与用户态驱动的场景。以上官方文档都没有给出 macvlan、host-device、SR-IOV 三者在同一口径下的性能对比数字，所以本页只讲机制，不比较快慢，也不给 VF 数量上限的具体值。“8 个 Pod”是为让问题具体而设的示例假设。</li>
       </ul>
     </footer>
