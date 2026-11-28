@@ -1,6 +1,6 @@
 # chip-to-cluster
 
-从芯片到集群：AI 算力与 Kubernetes 生态的技术文档。
+从芯片到集群：AI 算力与 Kubernetes 生态的个人技术研究总结。
 
 站点为**自包含单文件 HTML**：CSS 内联，零 `<script>`、零外链。每页都能脱离服务器直接打开。
 
@@ -18,7 +18,8 @@ wrangler.jsonc      部署配置：assets 目录、404 兜底、URL 规范化
 package.json        固定 wrangler 与 npm 版本；`npm run build` / `npm run check:deploy`
 .python-version     固定构建所用 Python 版本（Cloudflare 构建镜像与本地都读它）
 .editorconfig       编码、换行、缩进约定
-CONTRACT.md         写作契约：口径与章节编号的唯一来源
+AGENTS.md           Agent 入口：命令、章节编号、内容硬规则、变更流程与边界
+CLAUDE.md           一行 `@AGENTS.md`，让 Claude Code 读到同一份指令
 ```
 
 ## 本地构建
