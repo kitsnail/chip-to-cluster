@@ -18,6 +18,8 @@ wrangler.jsonc      部署配置：assets 目录、404 兜底、URL 规范化
 package.json        固定 wrangler 与 npm 版本；`npm run build` / `npm run check:deploy`
 .python-version     固定构建所用 Python 版本（Cloudflare 构建镜像与本地都读它）
 .editorconfig       编码、换行、缩进约定
+CONTRIBUTING.md     参与方式：勘误、讨论、PR 要求
+.github/            PR 模板与 issue 表单（勘误、任务或建议）
 docs/decisions/     决策记录（ADR）：为什么这样做、备选方案、何时重新评估
 AGENTS.md           Agent 入口：命令、章节编号、内容硬规则、变更流程与边界
 CLAUDE.md           一行 `@AGENTS.md`，让 Claude Code 读到同一份指令
