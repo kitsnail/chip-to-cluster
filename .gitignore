@@ -1,0 +1,9 @@
+# 构建产物：由 tools/build.py 生成，不进版本库
+public/
+
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store

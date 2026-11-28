@@ -1,0 +1,82 @@
+<!--
+  模板：决策页（用于 10-d1-primary-cni … 13-d4-routing）
+  骨架顺序：状态 → 结论一句话 → 缺口（问题从哪来）→ 判据图 → 备选对比 → 代价 → 证据与口径 → 何时重审
+  规矩：本页不写安装命令（命令归 20-runbook）；缺口必须承接上一个决定留下的缺口；
+        组件名在「缺口」处才出场，标题里不当既成事实；证据集中在「证据与口径」，不挂行内 chip。
+  .kv 是键值行：左 .k 小标签、右 .v 内容。
+-->
+<div class="topbar"><div class="wrap"><a class="backlink" href="00-index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker"><!-- 如「D2 · 决策」 --></p>
+    <h1><!-- 以问题作标题，如「要不要附加网卡，加哪一种」 --></h1>
+    <p class="sub"><!-- 一句话：这个决定在回答什么 --></p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+
+    <!-- 1 状态：st 的修饰类三选一 is-decided / is-conditional / is-open -->
+    <div class="dec-status">
+      <span class="st is-decided"><!-- 已定 / 视条件 / 待定 --></span>
+      <span class="meta"><!-- 前提：依赖哪个决定、适用什么需求（需求为假设时注明） --></span>
+    </div>
+
+    <!-- 2 结论一句话 -->
+    <div class="dec-verdict"><p><b><!-- 答案 --></b><!-- 代价一句 --></p></div>
+
+    <!-- 3 缺口：问题从哪来，承接上一个决定 -->
+    <div class="dec-gap">
+      <div class="kv"><span class="k">缺口</span><div class="v"><p><!-- 上一步留下了什么 --></p></div></div>
+      <div class="kv"><span class="k">问题</span><div class="v"><p><!-- 读者此刻会问的那句 --></p></div></div>
+    </div>
+
+    <!-- 4 判据图：决策树 / 判据流程图，内联 svg，由 tools/figs/*.py 生成 -->
+    <div class="dec-criteria">
+      <h3><!-- 判据 --></h3>
+      <figure class="fig">
+        <div class="figbox"><!-- svg --></div>
+        <figcaption><!-- 读图方法 --></figcaption>
+      </figure>
+      <div class="kv"><span class="k">判据</span><div class="v"><p><!-- 图的文字补充，图里已有的不重复 --></p></div></div>
+    </div>
+
+    <!-- 5 备选对比：每个备选一行；推荐列加 class="pick"；适用 .fit、不适用 .nofit -->
+    <div class="dec-alt">
+      <table class="tbl nowrap-1">
+        <thead><tr><th>备选</th><th>适用于</th><th>代价</th><th>出处</th></tr></thead>
+        <tbody>
+          <tr><td><!-- 备选 --></td><td><span class="fit"><!-- 适用 --></span></td><td><!-- 代价 --></td><td><!-- 页脚或 90 的锚点 --></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 6 代价：选了之后要承担什么 -->
+    <div class="dec-cost">
+      <div class="kv"><span class="k">代价</span><div class="v"><p><!-- 选择的后果与要承担的东西 --></p></div></div>
+    </div>
+
+    <!-- 7 证据与口径：取自哪些官方文档、官方沉默处、示意或假设；链接到 90-evidence -->
+    <div class="dec-evidence">
+      <div class="kv"><span class="k">证据与口径</span><div class="v"><p><!-- ... --></p></div></div>
+    </div>
+
+    <!-- 8 何时重审：哪些条件变了，这个决定要重新做 -->
+    <div class="dec-revisit">
+      <h3>何时重审</h3>
+      <ul><li><!-- 条件 --></li></ul>
+    </div>
+
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul><li><!-- 页面级来源；与「证据与口径」块不重复，这里只放整页的残余不确定性 --></li></ul>
+    </footer>
+  </div>
+</section>

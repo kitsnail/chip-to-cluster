@@ -1,0 +1,18 @@
+/* 01 全景专用 */
+.declist{display:grid; gap:14px; margin:0 0 8px}
+.declist .card{border-left:4px solid var(--indigo); padding:14px 20px}
+.declist .card.d2{border-left-color:var(--teal)}
+.declist .card.d3{border-left-color:var(--amber)}
+.declist .card.d4{border-left-color:var(--slate)}
+.declist .card h3{margin:0 0 6px; font-size:16px; line-height:1.4}
+.declist .card h3 .dc{font-family:var(--mono); font-size:12px; font-weight:700; color:#fff; background:var(--indigo); border-radius:5px; padding:1px 8px; margin-right:9px; vertical-align:1px}
+.declist .card.d2 h3 .dc{background:var(--teal)}
+.declist .card.d3 h3 .dc{background:var(--amber)}
+.declist .card.d4 h3 .dc{background:var(--slate)}
+.declist .card p{font-size:14px}
+.declist .more{margin-left:10px; font-size:13px; white-space:nowrap}
+/* 生长图按 1000 宽设计：窄屏横向滑动，从左到右读 */
+.figbox.wide svg{min-width:960px}
+.declist .card .dep{margin:0 0 6px; padding:3px 10px; font-size:12.5px; color:var(--muted); background:#f8fafc; border-radius:6px}
+.declist .card .dep b{color:var(--ink)}
+.tbl.terms td:first-child{white-space:nowrap; font-weight:700; color:var(--ink)}

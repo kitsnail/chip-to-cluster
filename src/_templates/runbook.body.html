@@ -1,0 +1,59 @@
+<!--
+  模板：手册页（用于 20-runbook、21-acceptance）
+  骨架顺序：前置检查 → 步骤（做什么 / 期望输出 / 失败看哪）→ 回滚
+  规矩：命令只写在这类页；每步必须给「期望输出」，否则读者无法判断做对没有；
+        「失败看哪」指向 22-troubleshooting 的症状锚点，不在此展开原因。
+  .rb-steps 是 <ol>，步骤序号由 CSS 计数器生成，不手写。
+-->
+<div class="topbar"><div class="wrap"><a class="backlink" href="00-index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker"><!-- 如「手册」 --></p>
+    <h1><!-- 按什么顺序做什么 --></h1>
+    <p class="sub"><!-- 做完这页，读者手里得到什么可观察的结果 --></p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+
+    <p class="label">PRECHECK</p>
+    <h2>前置检查</h2>
+    <div class="rb-precheck">
+      <ul>
+        <li><!-- 开始之前必须成立的条件，每条可用一条命令判断 --></li>
+      </ul>
+    </div>
+
+    <p class="label">STEPS</p>
+    <h2>步骤</h2>
+    <ol class="rb-steps">
+      <li class="rb-step">
+        <div class="rb-head"><h3><!-- 这一步的名字 --></h3></div>
+        <div class="rb-body">
+          <div class="kv rb-do"><span class="k">做什么</span><div class="v"><pre><code><!-- 命令 --></code></pre></div></div>
+          <div class="kv rb-expect"><span class="k">期望输出</span><div class="v"><pre><code><!-- 成功时看到什么 --></code></pre></div></div>
+          <div class="kv rb-fail"><span class="k">失败看哪</span><div class="v"><p><!-- 指向 22-troubleshooting 的症状锚点 --></p></div></div>
+        </div>
+      </li>
+    </ol>
+
+    <p class="label">ROLLBACK</p>
+    <div class="rb-rollback">
+      <h3>回滚</h3>
+      <!-- 每步如何撤销，按步骤倒序；不可逆的步骤要明说 -->
+      <p></p>
+    </div>
+
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul><li><!-- 命令与输出的出处；示意输出要标明是示意 --></li></ul>
+    </footer>
+  </div>
+</section>

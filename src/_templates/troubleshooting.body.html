@@ -1,0 +1,51 @@
+<!--
+  模板：排障页（用于 22-troubleshooting）
+  骨架顺序：症状索引表 → 逐个症状（现象 / 原因 / 检查命令 / 处置）
+  规矩：索引表首列用页内锚点指向各症状的 id；每个症状的原因必须能由现象推出；
+        检查命令给出可复制的完整命令；处置指向 10–13 的决定或 20 的步骤，不在此重述判据。
+-->
+<div class="topbar"><div class="wrap"><a class="backlink" href="00-index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker"><!-- 如「排障」 --></p>
+    <h1><!-- 变慢了从哪查 --></h1>
+    <p class="sub"><!-- 从症状出发，不从组件出发 --></p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+
+    <p class="label">INDEX</p>
+    <h2>症状索引</h2>
+    <div class="ts-index">
+      <table class="tbl">
+        <thead><tr><th>症状</th><th>最可能落在</th><th>先查</th></tr></thead>
+        <tbody>
+          <tr><td><a href="#sym-1"><!-- 症状简述 --></a></td><td><!-- 哪一类降级 / 哪个决定 --></td><td><!-- 第一条命令的名字 --></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="label">SYMPTOMS</p>
+    <h2>逐个症状</h2>
+    <div class="ts-symptom" id="sym-1">
+      <h3><!-- 症状名 --></h3>
+      <div class="kv ts-phenom"><span class="k">现象</span><div class="v"><p><!-- 读者看到什么 --></p></div></div>
+      <div class="kv ts-cause"><span class="k">原因</span><div class="v"><p><!-- 为什么会这样 --></p></div></div>
+      <div class="kv ts-check"><span class="k">检查命令</span><div class="v"><pre><code><!-- 命令 --></code></pre></div></div>
+      <div class="kv ts-fix"><span class="k">处置</span><div class="v"><p><!-- 怎么改；链接到对应决策页或手册步骤 --></p></div></div>
+    </div>
+
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul><li><!-- 症状与原因的出处；未验证的因果要标明 --></li></ul>
+    </footer>
+  </div>
+</section>

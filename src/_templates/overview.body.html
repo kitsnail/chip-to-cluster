@@ -1,0 +1,69 @@
+<!--
+  模板：全景页 / 架构页（用于 01-overview、02-reference-architecture）
+  骨架顺序：一句话 → 总图 → 逐格说明 → 速查 → 页脚「来源与口径」
+  规矩：图为主、文字为辅；认知页零行内证据标记；不放教学外壳（进度、课表、本课带走）。
+  复制本文件为 src/<页名>.body.html 后，删掉所有注释再交付。
+-->
+<div class="topbar"><div class="wrap"><a class="backlink" href="00-index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker"><!-- 页型小标，如「全景」「架构」 --></p>
+    <h1><!-- 页标题：陈述这一页的结论或对象，不把组件名当既成事实 --></h1>
+    <p class="sub"><!-- 读者此刻会问的问题 --></p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span><!-- 全页的一句话结论，必须能从下面的图推出来 --></p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">FIGURE</p>
+    <h2><!-- 总图的标题 --></h2>
+    <p class="lead"><!-- 引到图的一两句，图里已有的内容不在这里重复 --></p>
+    <figure class="fig">
+      <div class="figbox">
+        <!-- 总图：内联 svg，由 tools/figs/*.py 生成后贴入；窄屏横向滑动，不压缩 -->
+      </div>
+      <figcaption><!-- 读图方法：从哪读到哪，高亮代表什么 --></figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">WALKTHROUGH</p>
+    <h2><!-- 逐格说明 --></h2>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n"><!-- 格编号 --></span><!-- 这一格 --></h3>
+        <p><!-- 这一格是什么、为什么存在（从上一格推出来）；详细判据链接到决策页，不在此展开 --></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">REFERENCE</p>
+    <h2><!-- 速查 --></h2>
+    <table class="tbl nowrap-1">
+      <thead><tr><th><!-- 列 --></th><th><!-- 列 --></th></tr></thead>
+      <tbody><tr><td><!-- 行 --></td><td><!-- 行 --></td></tr></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <!-- 取自哪些官方文档；官方沉默处；哪些是示意或假设（例子的需求须标明是假设）。
+             残余不确定性集中写在这里，正文不挂 chip、不写防御句。 -->
+        <li></li>
+      </ul>
+    </footer>
+  </div>
+</section>
