@@ -7,6 +7,7 @@
     python3 -I tools/build.py --out /tmp/x    # 输出到别处（用于 cmp 校验可复现）
 
 产物自包含：CSS 内联，零 <script>、零外链。页间用相对路径链接。
+守卫的行为由 tools/test_build.py 钉住（npm test），改守卫先改测试。
 src/<页名>.extra.css 存在则内联在 base.css 之后。
 路径全部相对本脚本解析；构建不写时间戳、不依赖遍历顺序，输出逐字节可复现。
 
@@ -16,6 +17,8 @@ Cloudflare Workers Builds（Git 集成）的构建命令填 `python3 -I tools/bu
 import sys
 import html
 import pathlib
+import re
+from html.parser import HTMLParser
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / 'src'
@@ -55,6 +58,125 @@ TPL = """<!DOCTYPE html>
 """
 
 
+# ---- 自包含守卫 -------------------------------------------------------------
+# 两层：
+#   1. 字面子串：保守，宁可误杀（注释里的也算），是最初的守卫，保留防回退。
+#   2. 解析：按浏览器的理解检查属性与 CSS，补上第 1 层写法敏感的漏洞——
+#      无引号、等号两侧有空格、协议相对 //、srcset、字符引用、反斜杠、行内 style 等。
+# 已知边界：只认 data: 与 mailto: 两种非站内 scheme；CSS 只检查 url()、@import、
+# image-set() 里的字符串，不是完整的 CSS 解析器。
+
+LITERAL_BANNED = ('<script', 'href="http', 'src="http', "href='http", "src='http",
+                  'url(http', '@import')
+
+# 整个标签就不该出现：脚本，以及能把另一份文档塞进来的嵌入元素
+BANNED_TAGS = {'script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet'}
+
+# 值是一个 URL 的属性；srcset 与 ping 是列表，单独处理
+URL_ATTRS = {'href', 'src', 'action', 'formaction', 'poster', 'data', 'background',
+             'cite', 'longdesc', 'usemap', 'codebase', 'manifest', 'icon'}
+SRCSET_ATTRS = {'srcset', 'imagesrcset'}
+
+ALLOWED_SCHEMES = {'data', 'mailto'}
+SCHEME = re.compile(r'^([a-z][a-z0-9+.\-]*):')
+CSS_URL = re.compile(r'url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)]*))\s*\)', re.I)
+CSS_IMAGE_SET = re.compile(r'image-set\(([^)]*)\)', re.I)
+CSS_STRING = re.compile(r'"([^"]*)"|\'([^\']*)\'')
+
+
+def is_external(url):
+    """浏览器会当作站外资源去取的 URL。站内相对路径、#锚点、data:、mailto: 不算。"""
+    # 浏览器解析 URL 时会丢掉制表符与换行，并把 \ 当作 /（对 http 类 URL）
+    u = re.sub(r'[\x00-\x20]', '', url).replace('\\', '/').lower()
+    if u.startswith('//'):
+        return True
+    m = SCHEME.match(u)
+    return bool(m) and m.group(1) not in ALLOWED_SCHEMES
+
+
+def css_violations(css):
+    """一段 CSS 里的外部引用，返回描述列表。"""
+    css = re.sub(r'/\*.*?\*/', '', css, flags=re.S)
+    found = []
+    if re.search(r'@import', css, re.I):
+        found.append('CSS @import')
+    for m in CSS_URL.finditer(css):
+        arg = next(g for g in m.groups() if g is not None).strip()
+        if '\\' in arg:
+            found.append(f'CSS url() 含转义，无法判定去向（{arg}）')
+        elif is_external(arg):
+            found.append(f'CSS url() 指向站外（{arg}）')
+    for m in CSS_IMAGE_SET.finditer(css):
+        for sm in CSS_STRING.finditer(m.group(1)):
+            val = sm.group(1) if sm.group(1) is not None else sm.group(2)
+            if is_external(val):
+                found.append(f'CSS image-set() 指向站外（{val}）')
+    return found
+
+
+class _Guard(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)  # 属性值已解开字符引用
+        self.found = []
+        self._style = None  # 正在读取的 <style> 的文本
+
+    def _add(self, msg):
+        line, _ = self.getpos()
+        self.found.append(f'第 {line} 行附近：{msg}')
+
+    def handle_starttag(self, tag, attrs):
+        if tag in BANNED_TAGS:
+            self._add(f'<{tag}> 标签')
+        if tag == 'style':
+            self._style = []
+        attrs = [(k, v if v is not None else '') for k, v in attrs]
+        names = {k for k, _ in attrs}
+        for k, v in attrs:
+            if k.startswith('on'):
+                self._add(f'事件处理属性 {k}（等同脚本）')
+            elif k in URL_ATTRS or k.endswith(':href'):
+                if is_external(v):
+                    self._add(f'<{tag} {k}> 指向站外或可执行的 URL（{v}）')
+            elif k in SRCSET_ATTRS:
+                for cand in v.split(','):
+                    parts = cand.split()
+                    if parts and is_external(parts[0]):
+                        self._add(f'<{tag} {k}> 指向站外（{parts[0]}）')
+            elif k == 'ping':
+                for u in v.split():
+                    if is_external(u):
+                        self._add(f'<{tag} ping> 指向站外（{u}）')
+            elif k == 'style':
+                for msg in css_violations(v):
+                    self._add(f'行内 style：{msg}')
+        if tag == 'meta' and 'http-equiv' in names:
+            kv = dict(attrs)
+            if kv.get('http-equiv', '').lower() == 'refresh':
+                m = re.search(r'url\s*=\s*[\'"]?([^\'"]*)', kv.get('content', ''), re.I)
+                if m and is_external(m.group(1)):
+                    self._add(f'<meta refresh> 跳往站外（{m.group(1)}）')
+
+    def handle_data(self, data):
+        if self._style is not None:
+            self._style.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == 'style' and self._style is not None:
+            for msg in css_violations(''.join(self._style)):
+                self._add(f'<style>：{msg}')
+            self._style = None
+
+
+def find_violations(page_html):
+    """返回违反自包含约束的描述列表；空列表表示通过。"""
+    low = page_html.lower()
+    found = [f'含字面量 {pat}' for pat in LITERAL_BANNED if pat in low]
+    guard = _Guard()
+    guard.feed(page_html)
+    guard.close()
+    return found + guard.found
+
+
 def read(path):
     # 显式 utf-8、保持原换行，避免平台差异影响字节
     with open(path, encoding='utf-8', newline='') as f:
@@ -71,12 +193,9 @@ def render(name):
     out = TPL.format(title=html.escape(title), css=css, extra=extra, body=body)
 
     # 守卫：自包含约束在构建期就拦住
-    low = out.lower()
-    if '<script' in low:
-        sys.exit(f'{name}: 产物含 <script>，违反自包含约束')
-    for pat in ('href="http', 'src="http', "href='http", "src='http", 'url(http', '@import'):
-        if pat in low:
-            sys.exit(f'{name}: 产物含外部引用 ({pat})，违反自包含约束')
+    problems = find_violations(out)
+    if problems:
+        sys.exit(f'{name}: 违反自包含约束：' + '；'.join(problems))
     return out
 
 

@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "python3 -I tools/build.py",
+    "test": "python3 -I tools/test_build.py",
     "check:deploy": "python3 -I tools/build.py && wrangler deploy --dry-run"
   },
   "devDependencies": {

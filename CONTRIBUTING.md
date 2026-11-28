@@ -17,6 +17,7 @@
 
 ```bash
 npm ci
+npm test                # 守卫与构建脚本的测试
 npm run build           # src/ → public/
 npm run check:deploy    # 构建 + wrangler deploy --dry-run
 ```

@@ -29,6 +29,9 @@ jobs:
       - name: 安装固定版本的 wrangler
         run: npm ci
 
+      - name: 守卫与构建脚本的测试
+        run: npm test
+
       - name: 构建
         run: npm run build
 
