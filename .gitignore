@@ -1,6 +1,10 @@
 # 构建产物：由 tools/build.py 生成，不进版本库
 public/
 
+# Node / Wrangler
+node_modules/
+.wrangler/
+
 # Python
 __pycache__/
 *.pyc
