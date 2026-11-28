@@ -31,6 +31,7 @@ PAGES = {
     '01-overview': '为什么是这样：缺口链全貌',
     'notes':       '知识点',
     'note-sriov':  'SR-IOV：一块物理网卡怎么变成很多块',
+    'note-roce':   '训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选',
     '404':         '404 · 页面不存在',
 }
 
