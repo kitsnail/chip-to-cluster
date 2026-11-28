@@ -1,0 +1,25 @@
+name: 内容勘误
+description: 指出某一页中的错误、过期或没有出处的论断
+labels: ["documentation"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: 页面
+      description: 页面的地址，或文件名（如 01-overview）
+    validations:
+      required: true
+  - type: textarea
+    id: claim
+    attributes:
+      label: 哪句话不对
+      description: 引用原文
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 依据或出处
+      description: 官方文档链接、实测的命令与输出。二手来源请注明是二手
+    validations:
+      required: true

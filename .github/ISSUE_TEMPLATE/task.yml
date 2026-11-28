@@ -1,0 +1,25 @@
+name: 任务或建议
+description: 一项要做的事：新页面、缺陷、站点改进、需要决定的取舍
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 问题陈述
+      description: 现象是什么，影响谁；是缺陷、决策项、文档漂移还是规划项
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: 完成标准
+      description: 可验证的断言，例如"线上 /xxx 返回 200 且包含……"，不要写"了解""优化"
+    validations:
+      required: true
+  - type: textarea
+    id: deps
+    attributes:
+      label: 依赖与备选
+      description: 是否依赖其他事项的决定；若是决策项，列出 2 到 3 个方案并给出推荐
+    validations:
+      required: false
