@@ -32,6 +32,7 @@ PAGES = {
     'notes':       '知识点',
     'note-sriov':  'SR-IOV：一块物理网卡怎么变成很多块',
     'note-roce':   '训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选',
+    'note-gdr':    'GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚',
     '404':         '404 · 页面不存在',
 }
 

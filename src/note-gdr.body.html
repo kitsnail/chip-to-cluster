@@ -1,0 +1,212 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="notes.html">返回知识点</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念</p>
+    <h1>GPU 的数据要发往另一台机器，为什么最好别在主机内存里落一脚</h1>
+    <p class="sub">训练集群的文档里常写“开启 GPUDirect RDMA”，排障时又常看到 PIX、PHB、ACS 这些词。读完这一页，你能说清它省掉了哪一步、靠什么做到、什么情况下会悄悄失效。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>GPUDirect RDMA 让网卡直接读写 GPU 显存，省掉“先拷到主机内存再发”这一步；它能不能生效，取决于网卡和 GPU 在 PCIe 上有多近，以及中间有没有被 IOMMU、ACS 绕道。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认五个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次。这里只先给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">DMA</span>直接内存访问</h3>
+        <p>设备不经过 CPU 搬运，自己把数据读写到内存里。网卡收发数据靠的就是它。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">BAR</span>设备的地址窗口</h3>
+        <p>PCIe 设备向系统开放的一段地址空间。别的设备往这段地址读写，就是在读写这个设备。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">路径类型</span>PIX、PXB、PHB、SYS</h3>
+        <p>描述两个设备在 PCIe 拓扑上隔了多远：同一个 PCIe 交换芯片，隔着几个，同一个 NUMA 节点，还是跨节点。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">ACS</span>PCIe 访问控制</h3>
+        <p>PCIe 交换芯片上的一项访问控制设置，虚拟机离不开它。打开后，设备之间的点对点流量可能被重定向到 CPU 的根复合体。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">DMA-BUF</span>内核里的缓冲共享机制</h3>
+        <p>让 GPU 把一段显存登记给网卡的标准办法。早先的办法是 nvidia-peermem 内核模块。</p>
+      </div>
+      <div class="card grey">
+        <h3><span class="n">先看</span>相关两页</h3>
+        <p>网卡为什么能变成很多块，见 <a href="note-sriov.html">SR-IOV</a>；数据在网络里靠什么不丢，见 <a href="note-roce.html">InfiniBand、RoCE 与普通以太网</a>。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>先看问题：显存里的数据，怎么到网卡上去</h2>
+    <p class="lead">训练时要发出去的数据，原本躺在 GPU 显存里。网卡不认识显存，它只会在系统的地址空间里做 DMA。所以最直接的办法是：先把数据从显存拷到主机内存，再让网卡从主机内存里取走。这一步多出来的“落脚”，就是 GPUDirect RDMA 想省掉的。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 300" role="img" aria-label="没有 GPUDirect RDMA 时数据要经主机内存中转，有 GPUDirect RDMA 时网卡直接读写 GPU 显存" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#94a3b8"/></marker><marker id="at" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#0d9488"/></marker></defs>
+<text x="10" y="24" font-size="13" font-weight="700" fill="#64748b">没有 GPUDirect RDMA：数据在主机内存里落一脚</text>
+<rect x="10" y="40" width="170" height="78" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+<text x="95.0" y="84.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU 显存</text>
+<path d="M182 79 H258" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)" fill="none"/>
+<text x="220" y="68" font-size="11" text-anchor="middle" fill="#b45309">先拷贝</text>
+<rect x="260" y="40" width="190" height="78" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="355.0" y="77.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#b45309">主机内存</text>
+<text x="355.0" y="96.0" font-size="11.5" text-anchor="middle" fill="#475569">数据在这里落脚</text>
+<path d="M452 79 H528" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)" fill="none"/>
+<text x="490" y="68" font-size="11" text-anchor="middle" fill="#64748b">再 DMA</text>
+<rect x="530" y="40" width="150" height="78" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="605.0" y="84.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#475569">网卡</text>
+<path d="M682 79 H758" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)" fill="none"/>
+<rect x="760" y="40" width="130" height="78" rx="10" fill="#fff" stroke="#94a3b8" stroke-width="1.8"/>
+<text x="825.0" y="84.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#64748b">网络</text>
+<text x="10" y="168" font-size="13" font-weight="700" fill="#0d9488">有 GPUDirect RDMA：网卡直接读写显存</text>
+<rect x="10" y="184" width="170" height="78" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+<text x="95.0" y="228.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU 显存</text>
+<path d="M182 223 H528" stroke="#0d9488" stroke-width="2.5" marker-end="url(#at)" fill="none"/>
+<text x="355" y="212" font-size="12" text-anchor="middle" fill="#0d9488">网卡把显存当作一段地址，直接 DMA</text>
+<text x="355" y="244" font-size="11.5" text-anchor="middle" fill="#64748b">数据不在主机内存里落脚</text>
+<rect x="530" y="184" width="150" height="78" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="605.0" y="228.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#0d9488">网卡</text>
+<path d="M682 223 H758" stroke="#0d9488" stroke-width="2.5" marker-end="url(#at)" fill="none"/>
+<rect x="760" y="184" width="130" height="78" rx="10" fill="#fff" stroke="#94a3b8" stroke-width="1.8"/>
+<text x="825.0" y="228.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#64748b">网络</text>
+<text x="10" y="288" font-size="11.5" fill="#64748b">前提：网卡与 GPU 在 PCIe 上够近，且没有被 IOMMU、ACS 绕道（后文展开）</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>上一行是老路，数据先落进主机内存再发；下一行是直达，网卡把显存当作一段地址直接读写。</figcaption>
+    </figure>
+    <p>落脚的代价有两处：数据多搬一趟，占用主机内存与 PCIe 带宽；通信还要等这一趟拷贝完成，才能继续往下走。训练的通信本来就是 GPU 在等，多一趟就是多等一点。</p>
+    <p>NCCL 的文档记录了这条老路：早期版本发送数据时，数据先存进 CPU 内存，再交给 InfiniBand 网卡。后来在基于 NVLink 的平台上默认改成了让网卡直接读 GPU 显存。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW</p>
+    <h2>它怎么做到：让网卡把显存当作一段普通地址来读写</h2>
+    <p class="lead">PCIe 设备看到的是同一个物理地址空间，设备的 BAR 是其中的一段窗口。设备往另一个设备的 BAR 地址读写，和读写系统内存的方式一样。GPUDirect RDMA 就利用了这一点。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>GPU 显存通过 BAR 露给别的设备</h3>
+        <p>网卡不需要知道那是显存。对它来说，那只是一段可以做 DMA 的地址。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>地址翻译由 NVIDIA 驱动代劳</h3>
+        <p>操作系统没有足够的机制，在驱动之间交换这类 MMIO 区域，所以 NVIDIA 的内核驱动导出一组函数，替对端设备的驱动完成地址翻译和映射。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>流程和普通 DMA 几乎一样</h3>
+        <p>普通 DMA 要先把用户内存“钉住”，再把页列表交给设备的 DMA 引擎。GPUDirect RDMA 的控制流与之很相似，区别只是被钉住的是显存，不是主机内存。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>登记显存有两种办法</h3>
+        <p>应用或通信库把显存登记给 RDMA 设备，可以走内核的 DMA-BUF，也可以走旧的 nvidia-peermem 内核模块。NVIDIA 在支持的情况下推荐 DMA-BUF，它不需要在每个节点上再构建和加载那个模块。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">DISTANCE</p>
+    <h2>能不能走直达，先看网卡离 GPU 多远</h2>
+    <p class="lead">直达要求两个设备在 PCIe 上够近。NCCL 把“多近”分成几级，并用 <code>NCCL_NET_GDR_LEVEL</code> 规定网卡与 GPU 之间允许的最大距离，超出就不用 GPUDirect RDMA。不设置时，NCCL 按架构和环境自己选。</p>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th>路径类型</th><th>网卡和 GPU 的关系</th><th>设为这一级时</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>LOC</td><td>——</td><td>从不使用</td></tr>
+        <tr><td>PIX</td><td>在同一个 PCIe 交换芯片下</td><td>使用，最近</td></tr>
+        <tr><td>PXB</td><td>隔着 PCIe 交换芯片，可能多跳</td><td>使用</td></tr>
+        <tr><td>PHB</td><td>在同一个 NUMA 节点，流量经过 CPU</td><td>使用</td></tr>
+        <tr><td>SYS</td><td>跨 NUMA 节点，经过 CPU 间互联（QPI、UPI 一类）</td><td>使用，最远，总是开启</td></tr>
+      </tbody>
+    </table>
+    <p>这就是 <a href="01-overview.html">缺口链全貌</a> 里“拓扑分级不达标”的来由：每块 GPU 配哪块网卡，决定了它们落在哪一级；落在门限之外，这条通路就不走直达。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">WHAT BREAKS IT</p>
+    <h2>距离够近，也可能被绕道：IOMMU 与 ACS</h2>
+    <p class="lead"><a href="note-sriov.html">SR-IOV 一页</a>讲过，IOMMU 让设备只能访问分给它的内存，这是隔离。而直达要的恰恰是设备之间不被绕道。隔离和直达在这里拉扯。</p>
+    <div class="grid g2">
+      <div class="card warn">
+        <h3><span class="n">1</span>IOMMU</h3>
+        <p>NCCL 的文档指出，IO 虚拟化（VT-d、IOMMU）可能把所有 PCI 点对点流量重定向到 CPU 的根复合体，导致性能显著下降，甚至挂死。网卡厂商的指南建议把主机的 IOMMU 关掉，或设为直通模式。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">2</span>ACS</h3>
+        <p>PCIe 交换芯片上若打开了 ACS，也需要关闭。可以用 <code>lspci -vvv</code> 查看，输出里出现 <code>SrcValid+</code> 说明可能已打开。有的平台能在 BIOS 里关掉 IO 虚拟化来解决。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>虚拟机里关不掉</h3>
+        <p>虚拟机离不开 ACS，所以没有关掉它这个选项。NCCL 文档给的办法是：为获得最高性能，需要在网卡上启用 ATS。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>症状像别的问题</h3>
+        <p>NCCL 文档提醒，IOMMU 引起的点对点问题，症状常像应用或框架的 bug，而不是一条清楚的 NCCL 错误，所以要主动检查。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">IN KUBERNETES</p>
+    <h2>放到 Kubernetes 里：两件事要提前对齐</h2>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>节点上登记显存的办法要就位</h3>
+        <p>NVIDIA 的 GPU Operator 文档说明，GPUDirect RDMA 要求显存能登记给 RDMA 设备，办法就是上面的 DMA-BUF 或 nvidia-peermem。用哪种取决于节点的内核与驱动，先确认支持哪种。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>Pod 拿到哪块网卡，决定了距离</h3>
+        <p>如果每个 GPU 配一块 VF（见 <a href="note-sriov.html">SR-IOV</a>），那么 GPU 和 VF 怎么配对，就是在决定它们落在 PIX、PXB 还是更远。配错，直达可能已经关闭。<a href="01-overview.html">缺口链全貌</a>把它列为验收时要查的静默降级。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">LIMITS</p>
+    <h2>直达有两个限制：不是处处能用，也不一定更快</h2>
+    <p class="lead">前面讲的都是直达的好处。选用之前还要知道它的边界：设备要够近才能用；能用的地方，也不保证每一步都比老路快。</p>
+    <table class="tbl">
+      <thead>
+        <tr><th>限制</th><th>说明</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>不是处处能用：要共享根复合体</td><td>NVIDIA 的 GPUDirect RDMA 文档写明，最重要的限制是两个设备必须在同一个上游 PCIe 根复合体下；部分限制取决于平台，将来可能放宽</td></tr>
+        <tr><td>不一定更快：发送时读显存</td><td>发送时让网卡直接读 GPU 显存，在 PCIe 平台上已知可能比读 CPU 内存略慢，也就是说省掉落脚不一定更快；所以 NCCL 把它做成单独的开关 <code>NCCL_NET_GDR_READ</code>，默认值随平台而异</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>取自 NVIDIA：CUDA 文档里的《GPUDirect RDMA》概览（BAR、地址翻译、与普通 DMA 的类比、根复合体限制）；NCCL 用户指南的环境变量（<code>NCCL_NET_GDR_LEVEL</code>、<code>NCCL_NET_GDR_READ</code>、路径类型）与 GPU 故障排查章节（IOMMU、ACS、虚拟机里的 ATS）；GPU Operator 文档（DMA-BUF 与 nvidia-peermem）；网卡厂商的 GPU 集群网络指南（ACS 与 IOMMU 的设置建议）。</li>
+        <li>“早期版本数据先进 CPU 内存再进网卡”来自 NCCL 文档对 <code>NCCL_NET_GDR_READ</code> 的说明，对象是发送方向；本页不给版本号，具体默认值以你所用版本的文档为准。</li>
+        <li>CUDA 文档把“同一上游根复合体”列为限制，NCCL 则允许把距离放宽到 SYS；两者口径不同，本页如实并列，不判断某个具体平台能否在更远的级别上直达。</li>
+        <li>“隔离与直达在这里拉扯”和“落脚的代价”是依据上述机制做的归纳，不是出处原话；本页没有性能数字，GPUDirect Storage 不在范围内。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
