@@ -1,0 +1,41 @@
+name: build
+
+# 每个 PR 与 main 的推送都跑一遍：构建、逐字节可复现、部署配置干跑。
+# 检查结果在仓库内可见（Actions 页面），不再只依赖 Cloudflare 的 dashboard 日志。
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装固定版本的 wrangler
+        run: npm ci
+
+      - name: 构建
+        run: npm run build
+
+      - name: 可复现性：第二次构建须与第一次逐字节一致
+        run: |
+          python3 -I tools/build.py --out "$RUNNER_TEMP/rebuild"
+          diff -r public "$RUNNER_TEMP/rebuild"
+
+      - name: 部署配置干跑（不上传）
+        run: npm run check:deploy
