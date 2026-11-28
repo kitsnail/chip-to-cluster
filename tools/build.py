@@ -29,6 +29,8 @@ DEFAULT_OUT = ROOT / 'public'
 PAGES = {
     '00-index':    'chip-to-cluster · 入口',
     '01-overview': '为什么是这样：缺口链全貌',
+    'notes':       '知识点',
+    'note-sriov':  'SR-IOV：一块物理网卡怎么变成很多块',
     '404':         '404 · 页面不存在',
 }
 

@@ -46,6 +46,7 @@ npm run check:deploy                   # 构建 + wrangler deploy --dry-run，�
 | --- | --- | --- |
 | `src/00-index.body.html` | `public/index.html` | 入口页。**单独映射为 `index.html`** —— 若照原名输出成 `00-index.html`，Cloudflare 在 `/` 找不到 `index.html`，且 `/` 与 `/00-index` 会变成两份重复内容 |
 | `src/<页名>.body.html` | `public/<页名>.html` | 其余页面同名输出 |
+| `src/notes.body.html`、`src/note-<slug>.body.html` | `public/notes.html`、`public/note-<slug>.html` | 知识点区：目录页与各篇。不占编号，网址不带分类，见 [ADR-0004](docs/decisions/0004-notes-area-for-loose-topics.md) |
 | `src/404.body.html` | `public/404.html` | 必须存在，且必须由 `wrangler.jsonc` 的 `assets.not_found_handling = "404-page"` 接上。文件在、配置缺，坏链得到的是 `content-length: 0` 的白页（实测）；两者齐了才返回这份页面并保留 **404** 状态码 |
 
 ## 部署（Cloudflare Workers，Git 集成）

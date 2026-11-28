@@ -4,7 +4,7 @@
     <h1>chip-to-cluster</h1>
     <p class="sub">从芯片到集群：AI 算力与 Kubernetes 生态的技术文档。</p>
     <div class="verdict">
-      <p><span class="tag">当前状态</span>骨架阶段。已有入口页与 1 篇样章，其余章节尚未撰写。</p>
+      <p><span class="tag">当前状态</span>骨架阶段。主线章节已有 1 篇样章；另设「知识点」区，收零散的概念与选型，已有 1 篇。</p>
     </div>
   </div>
 </section>
@@ -19,8 +19,13 @@
         <p>训练 Pod 的网络，是被训练任务的需求一步步逼出来的。这一篇给出缺口链全貌：从「第一块网卡不够用」推到「全部配好之后还要查什么」。</p>
         <p><a href="01-overview.html">为什么是这样：缺口链全貌</a></p>
       </div>
+      <div class="card teal">
+        <h3><span class="n">知识点</span>搞懂一个陌生概念</h3>
+        <p>遇到一个没见过的概念或一次选型，这里有独立成篇的讲解，每篇自己讲完是什么、为什么、怎么做。</p>
+        <p><a href="notes.html">知识点目录</a></p>
+      </div>
       <div class="card grey">
-        <h3><span class="n">—</span>其余章节待写</h3>
+        <h3><span class="n">—</span>其余主线章节待写</h3>
         <p>参考架构、各决策页、落地手册、验收、排障、术语、出处，尚未撰写。</p>
       </div>
     </div>
@@ -42,6 +47,7 @@
         <tr><td>10–13</td><td>各决策的判据、备选、代价</td><td>待写</td></tr>
         <tr><td>20–22</td><td>落地手册 / 验收 / 排障</td><td>待写</td></tr>
         <tr><td>30 / 90</td><td>术语速查 / 论断出处</td><td>待写</td></tr>
+        <tr><td>知识点</td><td>零散的概念与选型，各自独立成篇</td><td>已有 1 篇</td></tr>
       </tbody>
     </table>
     <div class="callout warn">
@@ -55,7 +61,7 @@
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>本站为骨架阶段。除样章 01 外，本页所列章节均未撰写，状态以本页表格为准。</li>
+        <li>本站为骨架阶段。除样章 01 与知识点区的已有篇目外，本页所列章节均未撰写，状态以本页表格为准。</li>
         <li>样章 01 迁自 <code>mc01-deploy/network/ai-cluster-network</code>，内容口径以该目录的原始契约为准。</li>
       </ul>
     </footer>
