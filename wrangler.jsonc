@@ -1,7 +1,8 @@
-// 部署配置的唯一来源。Cloudflare 的 Git 集成读本文件构建与发布，
-// 不再依赖 dashboard 里的设置项 —— 换机器、换人都应得到同样的站点。
+// 站点行为（assets 目录、404 兜底、URL 规范化）的唯一来源，随代码走，可审查、可回滚。
+// 注意：构建命令与部署命令不在本文件里，Cloudflare 只从 dashboard 读，
+// 见 README「部署」一节；漏填构建命令会让构建当场失败。
 //
-// 注意：本文件是 jsonc，允许注释。
+// 本文件是 jsonc，允许注释。
 {
   // 与线上 Worker 名一致，决定 <name>.<account>.workers.dev
   "name": "chip-to-cluster",

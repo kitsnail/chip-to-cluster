@@ -1,0 +1,16 @@
+{
+  "name": "chip-to-cluster",
+  "private": true,
+  "description": "从芯片到集群：AI 算力与 Kubernetes 生态的技术文档",
+  "packageManager": "npm@11.19.1",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "python3 -I tools/build.py",
+    "check:deploy": "python3 -I tools/build.py && wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "wrangler": "4.169.0"
+  }
+}
