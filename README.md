@@ -15,6 +15,9 @@ src/                源文件（唯一手写的地方）
 tools/build.py      构建脚本：src/ → public/
 public/             构建产物（已 gitignore，Cloudflare 的发布目录）
 wrangler.jsonc      部署配置：assets 目录、404 兜底、URL 规范化
+package.json        固定 wrangler 与 npm 版本；`npm run build` / `npm run check:deploy`
+.python-version     固定构建所用 Python 版本（Cloudflare 构建镜像与本地都读它）
+.editorconfig       编码、换行、缩进约定
 CONTRACT.md         写作契约：口径与章节编号的唯一来源
 ```
 
@@ -25,6 +28,8 @@ python3 -I tools/build.py              # 全部页面 → public/
 python3 -I tools/build.py 01-overview  # 只构建指定页面
 python3 -I tools/build.py --out /tmp/x # 输出到别处（用于比对可复现性）
 python3 -m http.server -d public 8000  # 本地预览 http://localhost:8000
+npm ci                                 # 安装固定版本的 wrangler（首次）
+npm run check:deploy                   # 构建 + wrangler deploy --dry-run，验证部署配置，不上传
 ```
 
 构建是**逐字节可复现**的：不写时间戳、不依赖遍历顺序。同样的源永远得到同样的产物。
@@ -62,7 +67,10 @@ python3 -m http.server -d public 8000  # 本地预览 http://localhost:8000
 
 这是复现过的：全新 checkout 直接 `npx wrangler deploy --dry-run` 即得此错；先跑 `python3 -I tools/build.py` 再跑同一条命令，则读出 3 个文件、退出码 0。
 
-构建镜像 v3（默认）预装 **Python 3.13.3**，本脚本只用标准库，无需任何依赖安装。
+**版本固定**：Python 由仓库根的 `.python-version` 固定，Wrangler 与 npm 由 `package.json`
++ `package-lock.json` 固定。Cloudflare 构建镜像的默认版本会定期更新，不固定就会随之漂移，
+今天能构建不代表下个月能构建。（据 Cloudflare 官方文档，Workers Builds 读取这些文件；
+是否按预期生效以构建日志为准。）本脚本只用标准库，无需 pip 安装。
 
 **为什么不是 Cloudflare Pages**：Pages 文档现在对新建站点明确写「For new static sites and full-stack applications, start with Cloudflare Workers」，本站在 Workers 静态资源上。成本不吃亏——官方原文「Requests to static assets are free and unlimited」，本站没有 Worker 脚本，静态请求不计入 Workers 请求额度。
 

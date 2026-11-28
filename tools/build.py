@@ -10,10 +10,8 @@
 src/<页名>.extra.css 存在则内联在 base.css 之后。
 路径全部相对本脚本解析；构建不写时间戳、不依赖遍历顺序，输出逐字节可复现。
 
-Cloudflare Pages 项目设置：
-    构建命令    python3 -I tools/build.py
-    输出目录    public
-    根目录      留空（仓库根）
+Cloudflare Workers Builds（Git 集成）的构建命令填 `python3 -I tools/build.py`；
+输出目录由 wrangler.jsonc 的 assets.directory 决定。详见 README「部署」。
 """
 import sys
 import html
