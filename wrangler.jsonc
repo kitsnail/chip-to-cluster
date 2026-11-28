@@ -24,5 +24,12 @@
     // 规范 URL 不带 .html：/x 返回 200，/x.html 与 /x/ 都 307 到 /x。
     // 这本就是默认值，显式写出是为了钉住行为，防止默认值变动。
     "html_handling": "auto-trailing-slash"
-  }
+  },
+
+  // Workers Builds 在非生产分支上运行 `npx wrangler preview`（预览构建，open beta）。
+  // 该命令要求配置里有 previews 块，块内容可以为空；缺了，构建会在最后一步失败：
+  //   Your Wrangler configuration is missing a `previews` block
+  // 它读的是「当前分支」的配置，所以这个块必须先在 main 上，之后的分支才带得上。
+  // 空块即可：assets、兼容性设置留在顶层（官方报错信息原文），本站没有需要隔离的绑定。
+  "previews": {}
 }

@@ -58,6 +58,11 @@ npm run check:deploy                   # 构建 + wrangler deploy --dry-run，�
 | 部署命令 | `npx wrangler deploy` |
 | 根目录 | 留空（仓库根） |
 
+**预览构建（非生产分支）**：Workers Builds 默认的预览命令是 `npx wrangler preview`，它要求
+`wrangler.jsonc` 里有 `previews` 块（可以为空）。缺了，构建与依赖安装都成功，却在最后一步失败，报
+`Your Wrangler configuration is missing a previews block`（2026-11-28 在 PR #2 的构建日志里复现）。
+这个块读的是**当前分支**的配置，所以必须先在 `main` 上，之后的分支才带得上。
+
 ⚠️ **构建命令不是可选项，漏了必炸。** `public/` 是构建产物、不入库，全新 checkout 里并不存在；构建命令没有默认值。两者相加的结果是 wrangler 对着不存在的 `assets.directory` 当场退出，构建在同一秒内失败：
 
 ```
