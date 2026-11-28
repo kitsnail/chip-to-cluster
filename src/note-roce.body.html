@@ -1,0 +1,217 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="notes.html">返回知识点</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">选型</p>
+    <h1>训练集群的后端网络：InfiniBand、RoCE、普通以太网，差别在丢包时谁来兜底</h1>
+    <p class="sub">选型文章里反复出现 RDMA、RoCE、PFC、ECN、DCQCN。读完这一页，你能说清三条路各靠什么保证数据不丢、各自要你多做什么，以及怎么按自己的情况挑。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>三条路都能把训练跑起来。差别是把“不丢包”的责任放在哪里：InfiniBand 放在网络硬件里，RoCE 要你把以太网配出来，普通以太网干脆允许丢、靠软件重传。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次。这里只先给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">RDMA</span>远程直接内存访问</h3>
+        <p>一台机器的网卡直接读写另一台机器的内存，传输协议由网卡硬件执行，CPU 开销低。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">IB</span>InfiniBand</h3>
+        <p>为 RDMA 专门设计的一整套网络：网卡、交换机、链路层、传输层都是配套的。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">RoCE</span>以太网上的 RDMA</h3>
+        <p>把 InfiniBand 的传输层装进以太网的包里，可以走普通的以太网交换机和 IP 路由。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">PFC</span>按优先级暂停</h3>
+        <p>以太网上的一种暂停机制：接收端缓冲快满时，让上游暂停发送某个优先级的流量，用来做到不丢包。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">ECN</span>拥塞标记</h3>
+        <p>交换机拥塞时不丢包，而是在 IP 包头上打一个标记，告诉发送端该降速了。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">DCQCN</span>RoCE 的拥塞控制</h3>
+        <p>交换机用 ECN 打标记，网卡根据标记调整发送速率的一套端到端算法。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>问题从哪来：RDMA 默认网络不丢包</h2>
+    <p class="lead">设想一个训练任务跨 N 个节点，GPU 之间持续做集合通信（N 是示例假设）。通信慢一点，GPU 就多空等一点，所以后端网络要的是低延迟、低 CPU 占用、高吞吐。RDMA 正是为此用的；而它带来一个前提，把后面的选择一步步逼了出来。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 340" role="img" aria-label="从训练的通信需求推到 RDMA，再推到它对不丢包的依赖，最后分出四种应对：InfiniBand、RoCE 无损、RoCE 有损、普通 TCP" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#94a3b8"/></marker></defs>
+<rect x="10" y="16" width="250" height="100" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+<text x="24" y="38" font-size="11" fill="#4f46e5" letter-spacing="1">起点</text>
+<text x="24" y="60" font-size="15.5" font-weight="700" fill="#4f46e5">训练在 GPU 间做集合通信</text>
+<text x="24" y="82" font-size="12.5" fill="#334155">通信慢一点，GPU 就多空等一点</text>
+<text x="24" y="100" font-size="12.5" fill="#334155">要低延迟、低 CPU、高吞吐</text>
+<rect x="325" y="16" width="250" height="100" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="339" y="38" font-size="11" fill="#0d9488" letter-spacing="1">第一步</text>
+<text x="339" y="60" font-size="15.5" font-weight="700" fill="#0d9488">用 RDMA</text>
+<text x="339" y="82" font-size="12.5" fill="#334155">网卡硬件执行传输协议</text>
+<text x="339" y="100" font-size="12.5" fill="#334155">CPU 开销低</text>
+<rect x="640" y="16" width="250" height="100" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="654" y="38" font-size="11" fill="#b45309" letter-spacing="1">缺口</text>
+<text x="654" y="60" font-size="15.5" font-weight="700" fill="#b45309">RDMA 默认网络不丢包</text>
+<text x="654" y="82" font-size="12.5" fill="#334155">丢包的代价取决于网卡的重传实现</text>
+<text x="654" y="100" font-size="12.5" fill="#334155">最坏时一点丢包就能停摆</text>
+<path d="M262 66 H323" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)" fill="none"/>
+<path d="M577 66 H638" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)" fill="none"/>
+<path d="M765 118 V158" stroke="#94a3b8" stroke-width="2" fill="none"/>
+<path d="M112 158 H787" stroke="#94a3b8" stroke-width="2" fill="none"/>
+<text x="10" y="150" font-size="12" fill="#64748b">怎么让它不发生，或发生了怎么办：四种应对</text>
+<path d="M112 158 V190" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah)" fill="none"/>
+<rect x="10" y="194" width="205" height="134" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+<text x="24" y="218" font-size="15" font-weight="700" fill="#4f46e5">InfiniBand</text>
+<text x="24" y="244" font-size="12.5" fill="#334155">链路层信用：</text>
+<text x="24" y="262" font-size="12.5" fill="#334155">接收端有空间才发</text>
+<text x="24" y="280" font-size="12.5" fill="#334155">设计上不丢</text>
+<line x1="24" y1="298" x2="201" y2="298" stroke="#4f46e5" stroke-opacity=".35"/>
+<text x="24" y="318" font-size="12" fill="#64748b">谁兜底　</text><text x="72" y="318" font-size="13" font-weight="700" fill="#4f46e5">网络硬件</text>
+<path d="M337 158 V190" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah)" fill="none"/>
+<rect x="235" y="194" width="205" height="134" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="249" y="218" font-size="15" font-weight="700" fill="#0d9488">RoCE，无损</text>
+<text x="249" y="244" font-size="12.5" fill="#334155">以太网上配 PFC：</text>
+<text x="249" y="262" font-size="12.5" fill="#334155">缓冲快满就让上游暂停</text>
+<text x="249" y="280" font-size="12.5" fill="#334155">常配 ECN 与 DCQCN</text>
+<line x1="249" y1="298" x2="426" y2="298" stroke="#0d9488" stroke-opacity=".35"/>
+<text x="249" y="318" font-size="12" fill="#64748b">谁兜底　</text><text x="297" y="318" font-size="13" font-weight="700" fill="#0d9488">你的配置</text>
+<path d="M562 158 V190" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah)" fill="none"/>
+<rect x="460" y="194" width="205" height="134" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="474" y="218" font-size="15" font-weight="700" fill="#b45309">RoCE，有损</text>
+<text x="474" y="244" font-size="12.5" fill="#334155">不保证不丢</text>
+<text x="474" y="262" font-size="12.5" fill="#334155">丢了由网卡重传</text>
+<text x="474" y="280" font-size="12.5" fill="#334155">建议开 ECN</text>
+<line x1="474" y1="298" x2="651" y2="298" stroke="#b45309" stroke-opacity=".35"/>
+<text x="474" y="318" font-size="12" fill="#64748b">谁兜底　</text><text x="522" y="318" font-size="13" font-weight="700" fill="#b45309">网卡的重传</text>
+<path d="M787 158 V190" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah)" fill="none"/>
+<rect x="685" y="194" width="205" height="134" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="699" y="218" font-size="15" font-weight="700" fill="#475569">普通以太网 TCP</text>
+<text x="699" y="244" font-size="12.5" fill="#334155">放弃 RDMA</text>
+<text x="699" y="262" font-size="12.5" fill="#334155">丢包本来就是拥塞信号</text>
+<text x="699" y="280" font-size="12.5" fill="#334155">软件栈重传</text>
+<line x1="699" y1="298" x2="876" y2="298" stroke="#475569" stroke-opacity=".35"/>
+<text x="699" y="318" font-size="12" fill="#64748b">谁兜底　</text><text x="747" y="318" font-size="13" font-weight="700" fill="#475569">软件栈</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>从上到下读。上排是需求怎么一步步推出缺口，下排是针对这个缺口的四种应对，最后一行标出“不丢包”由谁兜底。</figcaption>
+    </figure>
+    <p>这个前提的分量，有一个实测可以说明。微软研究 RoCEv2 时做过一个实验：两台服务器经一台交换机互传，交换机每 256 个包丢 1 个，应用层吞吐掉到零，链路却一直跑满。原因是当时那家网卡的丢包恢复是“从这条消息的第 0 个包重发”，一个 4MB 的消息有约 4000 个包，每发 256 个就丢一个，永远发不完。后来他们和网卡厂商把它改成“从丢的那个包开始重发”才解决。</p>
+    <p>所以丢包的代价取决于网卡怎么实现重传，在最坏的实现上，一点点丢包就能让传输停摆。这几种应对的区别，就是各自怎么让这件事不发生，或者发生了怎么办。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">THREE ROADS</p>
+    <h2>三条路，各自怎么应对“不能丢包”</h2>
+    <p class="lead">RoCE 本身只是“把传输层装进以太网”。无损还是有损，是另一个旋钮，所以 RoCE 在表里占两列。</p>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th></th><th>InfiniBand</th><th>RoCE，无损</th><th>RoCE，有损</th><th>普通以太网 TCP</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>靠什么不丢包</td><td>链路层信用：接收端有空间才发</td><td>PFC：缓冲快满时让上游暂停</td><td>不保证，丢了就重传</td><td>不保证，丢包本来就是拥塞信号</td></tr>
+        <tr><td>丢了怎么办</td><td>设计上不丢</td><td>偶发丢包由网卡重传</td><td>由网卡重传，更常触发</td><td>软件栈重传</td></tr>
+        <tr><td>拥塞谁管</td><td>信用耗尽，上游自然停发</td><td>常配 ECN 与 DCQCN；也有只用 PFC 的做法</td><td>建议开 ECN</td><td>软件栈里的拥塞控制</td></tr>
+        <tr><td>你要配的</td><td>网络拓扑与路由，避免信用环</td><td>交换机与网卡两侧的 PFC 优先级、ECN 阈值</td><td>交换机的 ECN 标记与优先级映射</td><td>常规 IP 网络配置</td></tr>
+        <tr><td>主要风险</td><td>信用环</td><td>死锁、暂停风暴、队头阻塞</td><td>丢包后的重传代价，取决于网卡</td><td>CPU 与延迟开销高于 RDMA</td></tr>
+      </tbody>
+    </table>
+    <p>读这张表可以抓住一条线：越往左，不丢包越靠硬件和协议本身保证，你要配的越少；越往右，越靠你自己配置或靠软件兜底。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">COST OF LOSSLESS</p>
+    <h2>用 PFC 换来的“不丢”，会换成别的麻烦</h2>
+    <p class="lead">PFC 靠暂停上游来避免丢包，可暂停会向上游一层层传，传成环就是死锁。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>死锁</h3>
+        <p>微软遇到过：交换机对“ARP 表里有、MAC 地址表里没有”的目标会把包泛洪到所有端口，泛洪出来的无损包占满队列，暂停帧在几台交换机之间连成一圈，谁也放不了行。一旦发生，重启所有服务器也不会好。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">2</span>暂停风暴</h3>
+        <p>一块出故障的网卡持续发暂停帧，会把暂停传遍整张网络。微软把它和死锁、活锁并列，作为部署 RoCEv2 时要专门解决的问题。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>队头阻塞和不公平</h3>
+        <p>暂停是按端口按优先级停的，会连带停掉无辜的流。DCQCN 的论文就是为缓解这类问题而提出的。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>InfiniBand 也有对应的环</h3>
+        <p>InfiniBand 的信用机制同样可能因拓扑和路由选择形成“信用环”，所以 NVIDIA 的文档专门讲怎么靠拓扑与路由避免它。区别在于它是网络自带的机制，不是你拼出来的。</p>
+      </div>
+    </div>
+    <p>微软当年的几条对策值得记住，因为它们说明无损不是一个开关：把优先级从 VLAN 标签挪到 IP 头的 DSCP 字段；交换机对 ARP 不完整的无损包选择直接丢弃；网卡的重传从“重发整条消息”改成“从丢的包重发”。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">FIELD DATA</p>
+    <h2>两个真实的数据点</h2>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">微软 2016</span>RoCEv2 能规模化，但要把安全措施做齐</h3>
+        <p>在数据中心里用 RoCEv2 承载对延迟敏感的服务一年半后，微软的结论是：死锁、传输层活锁、暂停风暴这几类安全问题都能解决，RDMA 可以在数据中心内部替代 TCP，换来低延迟、低 CPU 开销和高吞吐。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">Meta 2024</span>两套都建了，两套都能训练</h3>
+        <p>Meta 同时建了一套 RoCE 集群和一套 InfiniBand 集群，都用于大规模训练。在 RoCE 网络上，他们先用 DCQCN，后来关掉它，只留 PFC，再让集合通信库在接收端控制发送节奏。他们报告四年里没有出现训练流量让上层的深缓冲交换机持续向下层发 PFC 的情况。</p>
+      </div>
+    </div>
+    <p>两个数据点合起来看：RoCE 在大规模上是可行的，但可行是靠一整套针对性的设计换来的；拥塞控制放在哪一层，也可以随流量形态改变。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2>怎么挑：看你愿意把复杂度放在哪里</h2>
+    <p class="lead">下表是按上面的机制推出的倾向，不是定论。每一行的“因为”都能在前面找到对应。</p>
+    <table class="tbl">
+      <thead>
+        <tr><th>你的情况</th><th>倾向</th><th>因为</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>想尽量少调网络，愿意为 RDMA 单独建一张专用网络</td><td>InfiniBand</td><td>不丢包是网络自带的行为，不需要你自己拼出来</td></tr>
+        <tr><td>已有以太网交换与运维体系，想在以太网上承载 RDMA，团队能承担 PFC 与 ECN 的配置和排障</td><td>RoCE，无损</td><td>可以复用以太网设备与经验；代价是死锁、暂停风暴要自己防</td></tr>
+        <tr><td>想避开 PFC 的复杂度，能接受丢包后的重传代价</td><td>RoCE，有损</td><td>不用配 PFC；需要网卡硬件支持，并先用自己的流量实测丢包的影响</td></tr>
+        <tr><td>没有 RDMA 网卡，或延迟与 CPU 开销不是瓶颈</td><td>普通以太网 TCP</td><td>网络最通用；代价是 CPU 与延迟开销高于 RDMA</td></tr>
+      </tbody>
+    </table>
+    <p>选之前最该问自己的三件事：你的团队更熟悉以太网运维还是专用网络；你能不能接受自己负责配出“不丢包”；丢包对你的训练流量到底有多疼，最好用自己的流量实测，而不是只看别人的结论。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>机制与定义取自：NVIDIA 的《Introduction to InfiniBand》白皮书（链路层流控、与 TCP 的对比）与“HowTo Prevent InfiniBand Credit Loops”；NVIDIA DOCA 文档（RoCEv2 封装在 UDP/IP，目的端口 4791）；NVIDIA 的“RoCE v2 Considerations”与“Introduction to Resilient RoCE”（无损与有损两种运行方式，PFC、ECN 的作用，有损模式需要网卡硬件支持，丢包后以 NACK 触发重传）；DCQCN 论文（Zhu 等，SIGCOMM 2015）。</li>
+        <li>实测与现场经验取自：微软《RDMA over Commodity Ethernet at Scale》（SIGCOMM 2016）的活锁实验（两台服务器经一台交换机，每 256 个包丢 1 个，约 0.4%）、死锁与对策；Meta《RDMA over Ethernet for Distributed AI Training at Meta Scale》（SIGCOMM 2024）及其工程博客，两套集群各约 2.4 万块 GPU、400 Gbps 接入，关闭 DCQCN 的结论来自它们自己的拓扑与流量。这些数字只用来说明现象，不是本页的前提。</li>
+        <li>活锁实验用的是当年那家网卡的实现，现在的网卡是否仍然如此，取决于具体型号；本页只用它说明“丢包代价取决于网卡的重传实现”。</li>
+        <li>“怎么挑”一节的倾向，以及“越往左配得越少”的总结，是依据上面的机制做的归纳，不是出处里的原话。表里“信用耗尽，上游自然停发”是对信用流控的转述。</li>
+        <li>范围：本页比较后端网络的三类方案；iWARP、Ultra Ethernet 等没有展开；各厂商交换机的具体配置命令不在本页内；表格中没有性能数字。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
