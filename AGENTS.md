@@ -43,7 +43,8 @@ python3 -m http.server -d public 8000   # 本地预览
    ③干页也放不下，才开新领域，**先问 kitsnail**；④暂无归处的留在 `scratch/`，不进发布树。
 2. 叶用 `src/_templates/` 里最贴近的页型模板，复制到 `src/note-<slug>.body.html`，删注释再用。
 3. 在 `PAGES` 登记 `Page(标题, 'leaf', '<干页名>', '<枝 id 或 None>')`。暂挂不上枝才用 `None`，并在 PR 里说明。
-4. 在目录页 `src/notes.body.html` 补一行（分组、一句话、类型、已挂接到）。入口页树的生成见后续 PR。
+4. 入口页 `00-index` 的树由 `<!--@tree-->` 占位符在构建时从 `PAGES`/`BRANCHES` 生成，**不要手写**；
+   另在目录页 `src/notes.body.html` 补一行（分组、一句话、类型、已挂接到）。
 5. 跑上面的命令；`01-overview` 里指向未写页面（02、10–13、21、22、30）的链接是已知状态，
    写出对应页后自然生效，不要为了消除它们而删链接。
 

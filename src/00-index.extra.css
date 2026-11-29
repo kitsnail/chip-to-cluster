@@ -1,0 +1,19 @@
+/* 入口页的树：由 build.py 的 render_tree 生成，结构为 干 > 枝 > 叶。 */
+.tree{display:grid; gap:14px; margin:0 0 18px}
+.trunk{background:var(--card); border:1px solid var(--line); border-left:4px solid var(--indigo); border-radius:0 12px 12px 0; padding:16px 20px 14px}
+.trunk h3{margin:0 0 2px; font-size:17px}
+.tree-meta{margin:0 0 10px; font-size:12.5px; color:var(--muted)}
+.branches,.leaves{list-style:none; margin:0; padding:0}
+.branches > li{position:relative; padding:5px 0 5px 20px; border-left:2px solid var(--indigo-line); margin-left:6px}
+.branches > li::before{content:""; position:absolute; left:-2px; top:17px; width:14px; border-top:2px solid var(--indigo-line)}
+.branches > li > a{font-weight:600}
+.branches > li:last-child{border-left-color:transparent}
+.branches > li:last-child::after{content:""; position:absolute; left:-2px; top:0; height:17px; border-left:2px solid var(--indigo-line)}
+.leaves{margin:4px 0 2px 4px}
+.leaves li{position:relative; padding:2px 0 2px 18px; font-size:14px}
+.leaves li::before{content:""; position:absolute; left:0; top:15px; width:10px; border-top:2px solid var(--teal-line)}
+.leaves li::after{content:""; position:absolute; left:0; top:0; bottom:0; border-left:2px solid var(--teal-line)}
+.leaves li:last-child::after{bottom:auto; height:15px}
+.loose{color:var(--muted)}
+.tree a{text-decoration:none}
+.tree a:hover{text-decoration:underline}

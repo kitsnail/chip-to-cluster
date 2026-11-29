@@ -37,7 +37,7 @@ Page = namedtuple('Page', 'title role parent branch')
 
 PAGES = {
     '00-index':    Page('chip-to-cluster · 入口', 'root', None, None),
-    '01-overview': Page('为什么是这样：缺口链全貌', 'trunk', '00-index', None),
+    '01-overview': Page('训练集群的 Pod 网络：缺口链全貌', 'trunk', '00-index', None),
     'notes':       Page('知识点', 'aux', None, None),
     'note-sriov':  Page('SR-IOV：一块物理网卡怎么变成很多块', 'leaf', '01-overview', 'd2'),
     'note-roce':   Page('训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选', 'leaf', '01-overview', None),
@@ -98,6 +98,53 @@ def check_tree(pages, branches, body_of):
             if not re.search(r'\sid\s*=\s*["\']?' + re.escape(bid) + r'["\'\s>]', body):
                 problems.append(f'{trunk}: 枝 {bid} 在正文里找不到 id="{bid}" 锚点')
     return problems
+
+
+TREE_PLACEHOLDER = '<!--@tree-->'
+
+
+def render_tree(pages, branches):
+    """从登记处生成入口页的树（HTML 片段）：干 → 枝 → 叶，只含已登记的页，顺序即登记顺序。
+
+    没有挂到枝上的叶列在「待挂接」下，让缺口在树上可见。输出只取决于登记处，逐字节可复现。
+    """
+    def href(name, anchor=''):
+        return f'{OUT_NAME.get(name, name)}.html{anchor}'
+
+    def link(name, text, anchor=''):
+        return f'<a href="{href(name, anchor)}">{html.escape(text)}</a>'
+
+    out = ['<div class="tree">']
+    for trunk, tpg in pages.items():
+        if tpg.role != 'trunk':
+            continue
+        leaves = [(n, pg) for n, pg in pages.items() if pg.role == 'leaf' and pg.parent == trunk]
+        bs = branches.get(trunk, {})
+        out.append('  <div class="trunk">')
+        out.append(f'    <h3>{link(trunk, tpg.title)}</h3>')
+        out.append(f'    <p class="tree-meta">{len(bs)} 个枝 · {len(leaves)} 篇知识点</p>')
+        out.append('    <ul class="branches">')
+        for bid, label in bs.items():
+            out.append(f'      <li>{link(trunk, label, "#" + bid)}')
+            mine = [(n, pg) for n, pg in leaves if pg.branch == bid]
+            if mine:
+                out.append('        <ul class="leaves">')
+                for n, pg in mine:
+                    out.append(f'          <li>{link(n, pg.title)}</li>')
+                out.append('        </ul>')
+            out.append('      </li>')
+        loose = [(n, pg) for n, pg in leaves if not pg.branch]
+        if loose:
+            out.append('      <li class="loose"><span class="pill bad">待挂接</span>')
+            out.append('        <ul class="leaves">')
+            for n, pg in loose:
+                out.append(f'          <li>{link(n, pg.title)}</li>')
+            out.append('        </ul>')
+            out.append('      </li>')
+        out.append('    </ul>')
+        out.append('  </div>')
+    out.append('</div>')
+    return '\n'.join(out)
 
 
 # 入口页输出为 index.html。
@@ -258,6 +305,8 @@ def render(name):
     css = read(SHARED / 'base.css').rstrip('\n')
     extra_path = SRC / f'{name}.extra.css'
     extra = (read(extra_path).rstrip('\n') + '\n') if extra_path.exists() else ''
+    if TREE_PLACEHOLDER in body:
+        body = body.replace(TREE_PLACEHOLDER, render_tree(PAGES, BRANCHES))
     out = TPL.format(title=html.escape(title), css=css, extra=extra, body=body)
 
     # 守卫：自包含约束在构建期就拦住

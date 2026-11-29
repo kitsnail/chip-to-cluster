@@ -166,6 +166,84 @@ class Allowed(GuardCase):
         self.assertIn('.x{background', out)
 
 
+class TreeRender(unittest.TestCase):
+    """render_tree：从登记处生成入口页的树，只含已登记的页，按登记顺序，输出确定。"""
+
+    P = build.Page
+    PAGES = {
+        'idx': P('入口', 'root', None, None),
+        'tr': P('领域甲：全景', 'trunk', 'idx', None),
+        'l1': P('叶一', 'leaf', 'tr', 'b2'),
+        'l2': P('叶二 <特殊&符号>', 'leaf', 'tr', 'b2'),
+        'l3': P('叶三', 'leaf', 'tr', None),
+        'ax': P('辅助', 'aux', None, None),
+    }
+    BRANCHES = {'tr': {'b1': '枝一', 'b2': '枝二'}}
+
+    def tree(self, pages=None, branches=None):
+        return build.render_tree(pages or self.PAGES, branches if branches is not None else self.BRANCHES)
+
+    def test_links_trunk_branches_and_leaves(self):
+        out = self.tree()
+        self.assertIn('<a href="tr.html">领域甲：全景</a>', out)
+        self.assertIn('<a href="tr.html#b1">枝一</a>', out)
+        self.assertIn('<a href="tr.html#b2">枝二</a>', out)
+        self.assertIn('<a href="l1.html">叶一</a>', out)
+
+    def test_leaf_sits_under_its_branch(self):
+        out = self.tree()
+        b2 = out.index('#b2')
+        self.assertLess(b2, out.index('l1.html'))
+        self.assertLess(b2, out.index('l2.html'))
+        self.assertLess(out.index('#b1'), b2)  # 枝按登记顺序
+
+    def test_unattached_leaf_is_marked(self):
+        out = self.tree()
+        self.assertIn('待挂接', out)
+        self.assertGreater(out.index('l3.html'), out.index('待挂接'))
+        self.assertNotIn('待挂接', self.tree(pages={k: v for k, v in self.PAGES.items() if k != 'l3'}))
+
+    def test_aux_and_root_not_in_tree(self):
+        out = self.tree()
+        self.assertNotIn('ax.html', out)
+        self.assertNotIn('idx.html', out)
+        self.assertNotIn('index.html', out)
+
+    def test_titles_are_escaped(self):
+        out = self.tree()
+        self.assertIn('叶二 &lt;特殊&amp;符号&gt;', out)
+        self.assertNotIn('<特殊', out)
+
+    def test_counts(self):
+        self.assertIn('2 个枝', self.tree())
+        self.assertIn('3 篇知识点', self.tree())
+
+    def test_deterministic_and_self_contained(self):
+        self.assertEqual(self.tree(), self.tree())
+        self.assertEqual(build.find_violations(self.tree()), [])
+
+    def test_root_link_uses_output_name(self):
+        pages = dict(self.PAGES)
+        pages['00-index'] = self.P('入口', 'root', None, None)
+        del pages['idx']
+        pages['tr'] = self.P('领域甲：全景', 'trunk', '00-index', None)
+        self.assertNotIn('00-index.html', self.tree(pages=pages))
+
+
+class TreePlaceholder(GuardCase):
+    """正文里的 <!--@tree--> 在构建时替换为生成的树。"""
+
+    def test_placeholder_is_replaced_by_real_tree(self):
+        out = self.render(body='<div><!--@tree--></div>')
+        self.assertNotIn('@tree', out)
+        for name, pg in build.PAGES.items():
+            if pg.role == 'trunk':
+                self.assertIn(f'href="{name}.html"', out)
+
+    def test_page_without_placeholder_is_untouched(self):
+        self.assertIn('<p>ok</p>', self.render(body='<p>ok</p>'))
+
+
 class RealSources(unittest.TestCase):
     """仓库里真实的页面必须全部通过守卫，且构建输出可复现。"""
 
