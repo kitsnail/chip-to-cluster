@@ -53,6 +53,8 @@ PAGES = {
                         '一块物理网卡怎么变成很多块，一个 VF 怎么变成 Pod 里的一块网卡'),
     'note-secondary-nic-cni': Page('附加网卡怎么接进 Pod：Multus 与几种 CNI 插件接在哪一层', 'leaf', '01-overview', 'd2',
                         'Pod 的第二块网卡怎么挂进去、叫什么名字、接在宿主网络栈的哪一层，以及按什么情况挑'),
+    'note-address-ipam': Page('附加网卡的地址从哪来：谁发、发哪一段、重建后还是不是原来那个', 'leaf', '01-overview', 'd3',
+                        '附加网卡的 IP 谁来发、按什么规则选池、重建后能不能复用原 IP、冲突谁来发现，以及怎么挑'),
     'note-roce':   Page('训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选', 'leaf', '01-overview', 'backend',
                         '训练集群后端网络三条路各靠什么保证不丢包，怎么按自己的情况挑'),
     'note-overlay-underlay': Page('overlay 还是 underlay：Pod 的包怎么穿过底层网络', 'leaf', '01-overview', 'd1',

@@ -1,0 +1,217 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">选型</p>
+    <h1>附加网卡的 IP 从哪来：差别在谁掌握地址</h1>
+    <p class="sub">每块附加网卡都要有 IP。读完这一页，你能说清有哪几种来源、Spiderpool 怎么选池、重建后还是不是原来的 IP、冲突谁来发现，以及按什么情况挑。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>CNI 自带的 IPAM 插件只管把地址发出去：static 写死，host-local 按范围分，dhcp 向服务器要。按规则选池、StatefulSet 重建后复用原 IP、开启检测后发现冲突，是 Spiderpool（一个 Kubernetes 的 IPAM 项目）文档里 IPAM 做的事，这一部分是 Spiderpool 的做法，不是 CNI 的通则。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次。这里只先给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">IPAM</span>管地址的那一块</h3>
+        <p>在 CNI 里，它是被主插件调用、负责确定接口的 IP、子网、网关与路由并返回的插件。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">DHCP</span>网络上的地址服务器</h3>
+        <p>网络上已有的服务器，容器启动时向它申请 IP。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">IP 池</span>一段可分配的地址</h3>
+        <p>Spiderpool 里用来发地址的一段范围，Pod 的 IP 从选中的池里分配。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">SpiderSubnet</span>指定子网来建池</h3>
+        <p>应用可以指定一个子网，由 Spiderpool 从中选 IP 建立与应用绑定的池。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">SpiderEndpoint</span>记录 Pod 用了哪些 IP</h3>
+        <p>Spiderpool 里的一种记录对象，回收 IP 时要连它一起处理。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">ARP / NDP</span>问「这个 IP 有人用吗」</h3>
+        <p>探测同一网段里某个 IP 有没有人在用的报文，IPv4 用 ARP，IPv6 用 NDP。</p>
+      </div>
+    </div>
+    <p>六个词够用了。先看地址问题是怎么冒出来的。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>问题从哪来：附加网卡建好了，地址还没着落</h2>
+    <p class="lead">全景页的 <a href="01-overview.html#d3">D3</a> 只写了一句：地址要落在指定网段，或 StatefulSet 重建后复用原 IP，需明确地址来源。设想训练 Pod 的 net1 要拿到某个指定网段里的地址（网段是示例假设）。先看 CNI 自带的几种发法。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">static</span>静态分配</h3>
+        <p>cni.dev 的 static 插件为容器静态分配 IPv4 或 IPv6 地址。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">host-local</span>按范围本地分</h3>
+        <p>host-local 插件从指定的地址范围里分配 IPv4 或 IPv6 地址，分配策略在每个 range set（一组地址范围）内近似轮转。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">dhcp</span>向服务器要</h3>
+        <p>dhcp 插件从网络上已有的 DHCP 服务器为容器申请 IP。租约要在容器存活期间定期续租，所以官方说必须另外运行一个 daemon。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">规范</span>IPAM 是被调用的一环</h3>
+        <p>CNI 规范说 IPAM 插件由主插件调用，负责确定接口的 IP、子网、网关与路由并返回；取址的途径可以是协议（如 dhcp）、本地文件系统数据、网络配置里的 ipam 段等，原文是举例，不是穷举。</p>
+      </div>
+    </div>
+    <p>有人会问，「沿用前序 Result」算不算一种来源。规范里 prevResult 是前一个插件的结果，收到它的插件必须把它作为自己的结果输出，可以含本插件的修改；这是传递结果的义务，规范没有把它说成取址方式，所以本页不把它算作来源。</p>
+    <p>三个插件解决了「谁发」，却没回答三件事：发哪一个池，重建后还是不是原来那个，有人占了这个 IP 怎么办。Spiderpool 文档说，underlay 网络（Pod 直接接到物理网络）更容易出现 IP 冲突，比如 Pod 与集群外主机的 IP 冲突，而 IPAM 自己很难发现外部冲突，除非有 CNI 插件参与实时检测。下面三节依次讲 Spiderpool 是怎么做的，先看它怎么选池。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">POOL</p>
+    <h2>Spiderpool 选池：先按优先级选规则，再过滤，再排序</h2>
+    <p class="lead">以下是 Spiderpool 的做法。一个 Pod 的 IP 要从某个池里分，选哪个池，它按三步走：先按优先级看用哪条规则，再把不合适的池过滤掉，最后把剩下的排序。池上可以设一些匹配条件（图里的 PodAffinity、NodeName 等），过滤与排序都用到它们。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 300" role="img" aria-label="Spiderpool 选池三步：先按五级优先级选规则，编号小的覆盖编号大的；再过滤，例如节点不匹配的池被去掉；过滤后仍有多个候选池时再排序，带 PodAffinity 的最高，其次 NodeName 或 NodeAffinity，再次 NamespaceName 或 NamespaceAffinity，带 MultusName 的最低。" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs>
+<rect x="10" y="10" width="340" height="280" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+<text x="26" y="38" font-size="15" font-weight="700" fill="#4f46e5">① 按优先级选规则</text>
+<text x="26" y="60" font-size="12" fill="#64748b">编号小的规则覆盖编号大的</text>
+<text x="26" y="92" font-size="13" fill="#334155">1　SpiderSubnet 注解</text>
+<text x="26" y="124" font-size="13" fill="#334155">2　SpiderIPPool 注解</text>
+<text x="26" y="156" font-size="13" fill="#334155">3　命名空间默认池</text>
+<text x="26" y="188" font-size="13" fill="#334155">4　CNI 配置文件里的默认池</text>
+<text x="26" y="220" font-size="13" fill="#334155">5　集群默认池</text>
+<line x1="350" y1="150" x2="388" y2="150" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="390" y="10" width="220" height="280" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="406" y="38" font-size="15" font-weight="700" fill="#0d9488">② 过滤</text>
+<text x="406" y="70" font-size="13" fill="#334155">把不合适的池去掉，</text>
+<text x="406" y="92" font-size="13" fill="#334155">例如节点不匹配的池。</text>
+<text x="406" y="176" font-size="12" fill="#64748b">原文的过滤条件不止这一条，</text>
+<text x="406" y="196" font-size="12" fill="#64748b">本图只画出它明说的一例</text>
+<line x1="610" y1="150" x2="648" y2="150" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="650" y="10" width="240" height="280" rx="12" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="666" y="38" font-size="15" font-weight="700" fill="#b45309">③ 排序</text>
+<text x="666" y="60" font-size="12" fill="#64748b">过滤后仍有多个候选池时才排</text>
+<text x="666" y="92" font-size="13" fill="#334155">最高：带 PodAffinity</text>
+<text x="666" y="124" font-size="13" fill="#334155">次之：带 NodeName</text>
+<text x="666" y="144" font-size="13" fill="#334155">　　　或 NodeAffinity</text>
+<text x="666" y="176" font-size="13" fill="#334155">第三：带 NamespaceName</text>
+<text x="666" y="196" font-size="13" fill="#334155">　　　或 NamespaceAffinity</text>
+<text x="666" y="228" font-size="13" fill="#334155">最低：带 MultusName</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>箭头是处理的先后：先按优先级选规则，再过滤，再排序。第一格里是五条规则，数字越小越优先；第三格里越靠上越优先。</figcaption>
+    </figure>
+    <p>选好池，Pod 就有了 IP。接着要问：Pod 重建之后，这个 IP 还在不在。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">REBUILD</p>
+    <h2>重建后还是不是原来那个 IP：StatefulSet 保证，Deployment 只能固定范围</h2>
+    <p class="lead">以下是 Spiderpool 的做法。能不能复用原来的 IP，要看应用是什么类型。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>StatefulSet：官方称由它保证</h3>
+        <p>Spiderpool 文档称，StatefulSet 的 Pod 重启或重建后保持同一 IP 由它保证；这个功能默认开启，安装时可用 Helm 参数 <code>ipam.enableStatefulSet=false</code> 关闭。开启后，不论是否用固定池，同一个 Pod 都拿到同一个 IP。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>边界：哪些情况算，哪些不算</h3>
+        <p>官方列出的场景有两种：StatefulSet 的 Pod 失败要重建；Pod 被删后重启，且副本数不变。缩容后再扩容，官方不保证新 Pod 继承被缩容 Pod 的 IP。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>为什么能保证</h3>
+        <p>对需要固定 IP 的 StatefulSet，只要副本有效，Spiderpool 就不回收它的 IP 与 SpiderEndpoint，所以它始终拿到同一个 IP；无效的 StatefulSet 和无状态的 Deployment，IP 与 SpiderEndpoint 会被回收。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>Deployment：只能固定在一定范围</h3>
+        <p>Deployment 的 Pod 名每次重启都会变，Spiderpool 只能把 IP 固定在一定范围内，并通过分配算法重新给 Pod 分配 IP，所以重建后不一定是原来那个。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">5</span>SpiderSubnet：指定子网，由 Spiderpool 建池</h3>
+        <p>安装 Spiderpool 时须通过 Helm 开启 SpiderSubnet 与自动建池。应用用 Pod 注解 <code>ipam.spidernet.io/subnet</code> 指定子网，Spiderpool 在创建应用时从该子网选 IP，建立与应用绑定的固定池。官方称该功能不支持裸 Pod（不由控制器管理的 Pod）。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">6</span>原文没定义的两处</h3>
+        <p>「有效」的副本怎么判定，「一定范围」具体指什么，原文都没说明。页面只写到官方写到的地方。</p>
+      </div>
+    </div>
+    <p>复用是 IP 的另一头。回到最早留下的缺口：IP 发出去了，如果有人已经在用，谁来发现。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">CONFLICT</p>
+    <h2>有人占了这个 IP 怎么办：冲突检测由 IPAM 做，开启后探测</h2>
+    <p class="lead">以下是 Spiderpool 的做法。前面说过，IPAM 自己很难发现外部冲突，除非有插件参与实时检测。Spiderpool 把检测放进了 IPAM 里。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>谁来做</h3>
+        <p>Spiderpool 文档称，IP 冲突检测与网关可达性检测之前由 coordinator 插件（Spiderpool 的另一个插件）实现，现在由 IPAM 处理。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>怎么探</h3>
+        <p>开启冲突检测时，Spiderpool 发送 ARP 或 NDP 包，探测分配的 IP 是否与子网内其他地址冲突；发现冲突，Pod 创建会被阻止。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>探测的细节</h3>
+        <p>探测包发送失败会重试 3 次，全部失败则返回错误；发出后 100ms 内收到响应，就判为 IP 冲突；收到网络超时错误，按不冲突处理。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>开关在哪</h3>
+        <p>在 <code>spiderpool-conf</code> 这个 ConfigMap 里：<code>enableIPConflictDetection</code> 管冲突检测，<code>enableGatewayDetection</code> 管网关检测。文档的示例里 <code>enableIPConflictDetection</code> 写成 true，没有声明默认值。</p>
+      </div>
+    </div>
+    <p>检测的代价，官方没有量化：对 Pod 启动要多花多久，原文没写。池、复用和检测都讲完了，下面把它们对到具体的情况上。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2>怎么挑：看地址要不要统一管，以及重建与冲突你在不在乎</h2>
+    <p class="lead">下表是按前面的机制推出的倾向，不是定论。带「Spiderpool」的几行是 Spiderpool 的做法，换成别的 IPAM 要另查它的文档。</p>
+    <table class="tbl">
+      <thead>
+        <tr><th>你的情况</th><th>倾向</th><th>因为</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>地址就写死在配置里，Pod 不多</td><td>static</td><td>static 插件为容器静态分配地址</td></tr>
+        <tr><td>从一段指定的地址范围里自己分，不依赖外部服务</td><td>host-local</td><td>从指定范围分配，范围内近似轮转</td></tr>
+        <tr><td>网络上已经有 DHCP 服务器统一管地址</td><td>dhcp</td><td>向已有的 DHCP 服务器申请；要另外运行一个 daemon 续租</td></tr>
+        <tr><td>要按命名空间、节点、Multus 网络等规则选池</td><td>Spiderpool</td><td>五级优先级，再过滤、排序</td></tr>
+        <tr><td>StatefulSet 重建后要复用原 IP</td><td>Spiderpool</td><td>官方称由它保证，默认开启；缩容再扩容不保证</td></tr>
+        <tr><td>underlay 网络，担心 Pod IP 与集群外主机冲突</td><td>Spiderpool，并开启冲突检测</td><td>由 IPAM 做 ARP 或 NDP 探测，发现冲突阻止创建</td></tr>
+        <tr><td>想让应用自动建一个绑定的固定池</td><td>Spiderpool 的 SpiderSubnet</td><td>Helm 开启，注解指定子网；官方称不支持裸 Pod</td></tr>
+      </tbody>
+    </table>
+    <p>选之前最该问自己的三件事：地址要不要有人统一管；重建后要不要还是原来的 IP，应用是 StatefulSet 还是 Deployment；underlay 里被占用的 IP 要不要在分配时就发现。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>依据取自官方原文：cni.dev 的 static、host-local、dhcp 插件页（current，页面未显示具体版本号，抓取于 2026-11-30）、CNI 规范（main 分支，抓取于 2026-11-29）、Spiderpool 文档站 v1.3 的 ipam-des、spider-affinity、statefulset、spider-subnet、spider-ippool、reference 的 configmap 与 crd-spiderippool、faq 页（抓取于 2026-11-30；页面只在网址里有 v1.3，正文提示不是最新版本，本页不外推到更新的版本）。</li>
+        <li>标「以下是 Spiderpool 的做法」的各节，论断只对 Spiderpool v1.3 成立，不是 CNI 的通则。「先认六个词」里 IPAM、DHCP、IP 池、SpiderEndpoint、ARP/NDP 的一句话是通用或概括性的定义，不逐字出自上述出处；range set、裸 Pod、underlay 的括注同样是通用说明。</li>
+        <li>规范没有把 prevResult 说成取址方式；规范没说 IPAM 插件是否、如何使用 prevResult，本页不把「沿用前序 Result」算作地址来源。</li>
+        <li>官方未述：五级取池是只取最高命中的一级还是各级合并，高级的池被过滤或耗尽后是否回落；四类排序属性都没有的池排第几；过滤条件原文不止图里画的节点不匹配一例；冲突检测与网关检测的默认值、对 Pod 启动耗时的影响、网关检测怎么探测；探测全部失败返回错误是否也阻止 Pod 创建；「有效」副本的判定、Deployment「一定范围」指什么、StatefulSet 不用固定池时靠什么机制拿回同一 IP；手动创建的池对裸 Pod 是否可用（官方称 SpiderSubnet 功能不支持裸 Pod）。</li>
+        <li>「怎么挑」一节的倾向是依据前面机制做的归纳，不是出处里的原话。池的路由与默认路由、coordinator 的字段不在本页；host-local 的状态存储等细节本页未取。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
