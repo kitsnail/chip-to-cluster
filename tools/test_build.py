@@ -12,6 +12,7 @@ import pathlib
 import re
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 REPO = TOOLS.parent
@@ -504,6 +505,73 @@ class RealMain(unittest.TestCase):
                 out = build.render(name)
                 self.assertEqual(len(re.findall(r'<main[\s>]', out)), 1)
                 self.assertEqual(out.count('</main>'), 1)
+
+
+class SitemapTests(unittest.TestCase):
+    """sitemap.xml 由 PAGES 生成：非辅助页、登记顺序、规范 URL、逐字节可复现。"""
+
+    NS = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
+
+    def locs(self, xml_text):
+        root = ET.fromstring(xml_text)
+        self.assertEqual(root.tag, self.NS + 'urlset')
+        return [u.find(self.NS + 'loc').text for u in root.findall(self.NS + 'url')]
+
+    def test_contains_exactly_the_non_aux_pages_in_registration_order(self):
+        expected = [build.SITE_URL + ('/' if pg.role == 'root' else '/' + name)
+                    for name, pg in build.PAGES.items() if pg.role != 'aux']
+        self.assertEqual(self.locs(build.sitemap_xml(build.PAGES)), expected)
+
+    def test_excludes_404_and_notes(self):
+        locs = self.locs(build.sitemap_xml(build.PAGES))
+        self.assertFalse(any(u.endswith('/404') or u.endswith('/notes') for u in locs), locs)
+
+    def test_every_loc_starts_with_site_url(self):
+        for u in self.locs(build.sitemap_xml(build.PAGES)):
+            self.assertTrue(u.startswith(build.SITE_URL + '/'), u)
+
+    def test_root_entry_is_slash_and_pages_have_no_html_suffix(self):
+        locs = self.locs(build.sitemap_xml(build.PAGES))
+        self.assertEqual(locs[0], build.SITE_URL + '/')
+        for u in locs[1:]:
+            self.assertNotIn('.html', u)
+
+    def test_same_input_gives_identical_bytes(self):
+        self.assertEqual(build.sitemap_xml(build.PAGES), build.sitemap_xml(build.PAGES))
+
+    def test_no_timestamps(self):
+        text = build.sitemap_xml(build.PAGES)
+        self.assertNotIn('lastmod', text)
+        self.assertNotIn('<changefreq', text)
+
+    def test_header_and_trailing_newline(self):
+        text = build.sitemap_xml(build.PAGES)
+        self.assertTrue(text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n'))
+        self.assertTrue(text.endswith('</urlset>\n'))
+        self.assertIn('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', text)
+
+    def test_new_registered_page_adds_one_entry(self):
+        before = self.locs(build.sitemap_xml(build.PAGES))
+        pages = dict(build.PAGES)
+        pages['note-new'] = build.Page('新页', 'leaf', '01-overview', None, '读完能回答一件事')
+        after = self.locs(build.sitemap_xml(pages))
+        self.assertEqual(after, before + [build.SITE_URL + '/note-new'])
+
+    def test_loc_is_xml_escaped(self):
+        pages = {'00-index': build.PAGES['00-index'],
+                 'note-a&b': build.Page('x', 'leaf', '01-overview', None, '一句话')}
+        text = build.sitemap_xml(pages)
+        self.assertIn('/note-a&amp;b</loc>', text)
+        self.assertEqual(self.locs(text)[1], build.SITE_URL + '/note-a&b')
+
+    def test_main_writes_sitemap_into_out_dir(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            with contextlib.redirect_stdout(io.StringIO()):
+                build.main(['--out', tmp])
+            written = pathlib.Path(tmp, 'sitemap.xml').read_text(encoding='utf-8')
+        self.assertEqual(written, build.sitemap_xml(build.PAGES))
 
 
 class NotFoundCopy(unittest.TestCase):
