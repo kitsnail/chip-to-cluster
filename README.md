@@ -25,19 +25,20 @@ Cloudflare Workers 静态资源，Git 集成，生产分支 `main`。配置分�
 
 | 设置项 | 值 |
 | --- | --- |
-| 构建命令 | `python3 -I tools/build.py` |
+| 构建命令 | 留空（不填；Cloudflare 不再构建，只部署入库的 `public/`） |
 | 部署命令 | `npx wrangler deploy` |
 | 根目录 | 留空（仓库根） |
 
-⚠️ **构建命令漏填必炸。** `public/` 不入库，全新 checkout 里没有它，而构建命令没有默认值，
-wrangler 于是对着不存在的目录当场退出：
+⚠️ **构建命令必须为空或无操作，`public/` 必须在提交里。** Cloudflare 只部署仓库里已有的 `public/`，
+它不在提交中时，wrangler 对着不存在的目录当场退出：
 
 ```
 ✘ ERROR The directory specified by the "assets.directory" field in your
   configuration file does not exist: <checkout>/public
 ```
 
-复现过：全新 checkout 直接 `npx wrangler deploy --dry-run` 得此错；先跑构建命令再跑同一条，退出码 0。
+`public/` 入库的理由与切换顺序见 [ADR-0012](docs/decisions/0012-commit-public-artifacts.md)。
+以上设置以 kitsnail 在 dashboard 的实际设置为准，本文件不核实 dashboard 的当前值。
 
 **版本固定**：Python 由 `.python-version` 固定，Wrangler 与 npm 由 `package.json` + `package-lock.json` 固定。
 Cloudflare 构建镜像的默认版本会更新，不固定就会漂移。（据官方文档，Workers Builds 读取这些文件；是否生效以构建日志为准。）
