@@ -662,5 +662,98 @@ class SecurityHeaders(unittest.TestCase):
             self.assertTrue(pathlib.Path(tmp, '_headers').is_file())
 
 
+class ResearchRules(unittest.TestCase):
+    """叶页必须有研究总结（头部「支撑页面」行列出它），且被引用的研究总结「核对」列无「待核」（ADR-0010）。"""
+
+    P = build.Page
+    PAGES = {
+        'idx': P('入口', 'root', None, None, '', '根的描述'),
+        'tr': P('干', 'trunk', 'idx', None, '', '干的描述'),
+        'ax': P('辅助', 'aux', None, None, '', '辅助的描述'),
+        'note-a': P('叶甲', 'leaf', 'tr', None, '读完能回答甲'),
+    }
+    OK_DOC = '# 话题\n\n- 支撑页面：`note-a`\n\n## 论断与出处\n\n| 论断 | 类型 | 核对 |\n|---|---|---|\n| x | 官方文档 | 支持 |\n'
+
+    def check(self, **docs):
+        return build.check_research(self.PAGES, docs)
+
+    def test_pending_is_caught_when_claim_has_escaped_pipe(self):
+        # 论断里的 \\| 不是列分隔符；裸 split('|') 会让列号右移，把「待核」漏掉。
+        doc = ('- 支撑页面：`note-a`\n\n| 论断 | 类型 | 核对 |\n|---|---|---|\n'
+               '| 命令 a \\| b | 官方文档 | 待核 |\n')
+        problems = self.check(topic=doc)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('待核', problems[0])
+
+    def test_escaped_pipe_row_with_support_passes(self):
+        doc = ('- 支撑页面：`note-a`\n\n| 论断 | 类型 | 核对 |\n|---|---|---|\n'
+               '| 命令 a \\| b | 官方文档 | 支持 |\n')
+        self.assertEqual(self.check(topic=doc), [])
+
+    def test_leaf_without_research_is_reported_by_name(self):
+        problems = self.check()
+        self.assertEqual(len(problems), 1)
+        self.assertIn('note-a', problems[0])
+
+    def test_leaf_listed_by_research_passes(self):
+        self.assertEqual(self.check(topic=self.OK_DOC), [])
+
+    def test_filename_need_not_match_page_name(self):
+        self.assertEqual(self.check(**{'sriov-rdma': self.OK_DOC}), [])
+
+    def test_one_doc_may_list_several_pages(self):
+        pages = dict(self.PAGES, **{'note-b': self.P('叶乙', 'leaf', 'tr', None, '读完能回答乙')})
+        doc = '- 支撑页面：`note-a`、`note-b`，`tr`\n'
+        self.assertEqual(build.check_research(pages, {'multi': doc}), [])
+
+    def test_bare_page_names_are_accepted(self):
+        doc = '- 支撑页面：note-a\n'
+        self.assertEqual(self.check(bare=doc), [])
+
+    def test_placeholder_none_means_not_covered(self):
+        doc = '- 支撑页面：暂无（slug 预留，页面写成后与之同名）\n'
+        problems = self.check(pending=doc)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('note-a', problems[0])
+
+    def test_parenthetical_text_is_not_a_page_name(self):
+        doc = '- 支撑页面：`tr`（参见 note-a，不算）\n'
+        problems = self.check(paren=doc)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('note-a', problems[0])
+
+    def test_pending_in_verification_column_is_reported_with_file_and_page(self):
+        doc = ('- 支撑页面：`note-a`\n\n'
+               '| 论断 | 类型 | 核对 |\n|---|---|---|\n'
+               '| x | 官方文档 | 支持 |\n| y | 二手 | **待核** |\n')
+        problems = self.check(roce=doc)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('roce', problems[0])
+        self.assertIn('note-a', problems[0])
+
+    def test_pending_word_in_prose_is_not_reported(self):
+        doc = self.OK_DOC + '\n说明：「待核」表示尚未核对，本文件无此取值。\n'
+        self.assertEqual(self.check(prose=doc), [])
+
+    def test_table_without_verification_column_is_not_checked(self):
+        doc = ('- 支撑页面：`note-a`\n\n'
+               '| 论断 | 备注 |\n|---|---|\n| y | 待核 |\n')
+        self.assertEqual(self.check(five=doc), [])
+
+    def test_non_leaf_pages_need_no_research(self):
+        self.assertEqual(self.check(topic=self.OK_DOC), [])
+        pages = {'idx': self.PAGES['idx'], 'tr': self.PAGES['tr'], 'ax': self.PAGES['ax']}
+        self.assertEqual(build.check_research(pages, {}), [])
+
+    def test_template_is_excluded_from_research_docs(self):
+        docs = build.load_research_docs(REPO / 'docs' / 'research')
+        self.assertNotIn('template.md', docs)
+        self.assertIn('roce.md', docs)
+
+    def test_real_leaves_have_research(self):
+        docs = build.load_research_docs(REPO / 'docs' / 'research')
+        self.assertEqual(build.check_research(build.PAGES, docs), [])
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
