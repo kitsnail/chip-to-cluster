@@ -18,7 +18,7 @@ python3 -m http.server -d public 8000   # 本地预览
 
 - `src/<页名>.body.html`：页面正文，**唯一手写的地方**。`src/shared/base.css` 共享样式，
   `src/<页名>.extra.css` 可选。`src/_templates/` 是页型模板，复制后删注释再用。
-- `tools/build.py`：构建，含页面登记处 `PAGES`/`BRANCHES`、树规则、描述守卫与自包含守卫；站点地址 `SITE_URL`（og:url 用，换域名只改这一处）；`tools/test_build.py` 是守卫的测试，改守卫先改测试。`wrangler.jsonc`：站点行为。
+- `tools/build.py`：构建，含页面登记处 `PAGES`/`BRANCHES`、树规则、描述守卫与自包含守卫；站点地址 `SITE_URL`（og:url 与 sitemap 用，换域名只改这一处）；`sitemap.xml` 由构建从 `PAGES` 生成（非辅助页，登记顺序），不手写；`tools/test_build.py` 是守卫的测试，改守卫先改测试。`wrangler.jsonc`：站点行为。
 - `public/`：构建产物，已 gitignore，**不要手改**。
 - `docs/decisions/`：ADR。`docs/research/`：研究总结，页面论断的依据层，不构建、不发布，用法见「研究总结」一节。
 - `scratch/`：本地临时存放区，已 gitignore，不入库、不发布，用法见下节「临时存放区」。
