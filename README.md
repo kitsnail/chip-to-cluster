@@ -13,7 +13,7 @@ npm run build                          # src/ → public/
 python3 -m http.server -d public 8000  # 预览 http://localhost:8000
 ```
 
-构建逐字节可复现：不写时间戳，不依赖遍历顺序。其余命令、仓库地图与写作规则见 [AGENTS.md](AGENTS.md)，
+构建逐字节可复现：不写时间戳，不依赖遍历顺序。`sitemap.xml` 同样由构建从页面登记处 `PAGES` 生成，不手写，不含辅助页。其余命令、仓库地图与写作规则见 [AGENTS.md](AGENTS.md)，
 参与方式见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 部署
@@ -52,6 +52,11 @@ Cloudflare 构建镜像的默认版本会更新，不固定就会漂移。（据
 HTML 与 CSS 里的 URL 不得指向站外或可执行地址。违反即构建失败，报页名、行号与原因。
 具体写法与已知边界以 `tools/test_build.py` 为准（`npm test`，CI 里也会跑）。
 改守卫先改测试，不要绕过它。
+
+**站点图标与安全响应头**：每页 `<head>` 带一个内联 SVG 的 `data:` 图标（靛蓝方块加白点），
+浏览器不再请求会 404 的 `/favicon.ico`。`src/_headers` 原样复制到产物根目录，给所有路径加
+`nosniff`、`Referrer-Policy`、`X-Frame-Options: DENY` 与 CSP（CSS 内联、图标是 data URI，故允许 `style-src 'unsafe-inline'`、`img-src data:`）。
+依据：Cloudflare 官方「Headers」文档（`_headers` 须在 assets 目录、每条规则一行路径加缩进的头、最多 100 条规则、每行 2,000 字符）。
 
 ## 许可
 

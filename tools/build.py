@@ -20,6 +20,7 @@ import pathlib
 import re
 from collections import namedtuple
 from html.parser import HTMLParser
+from xml.sax.saxutils import escape as xml_escape
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / 'src'
@@ -224,6 +225,11 @@ OUT_NAME = {'00-index': 'index'}
 # 会把请求回落到根 index.html 并返回 200 —— 坏链会静默「看起来正常」。
 # 放了根 404.html 就会关闭这个回落，坏链一眼可见。
 
+# 站点图标：内联 SVG 的 data: URI，每页自带，不发起请求。
+# 有 link icon 时浏览器不再请求 /favicon.ico，所以不会再有 404。
+# 图案：靛蓝 #4f46e5 圆角方块加白点。百分号编码，避免未编码的 # < > " 冲突。
+FAVICON = "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='5'%20fill='%23fff'/%3E%3C/svg%3E"
+
 TPL = """<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -231,6 +237,7 @@ TPL = """<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 {head_meta}
+<link rel="icon" href="{favicon}">
 <style>
 {css}
 {extra}</style>
@@ -393,7 +400,7 @@ def render(name):
         body = body.replace(TREE_PLACEHOLDER, render_tree(PAGES, BRANCHES))
     if re.search(r'<main[\s>]', body, re.I):
         sys.exit(f'{name}: 正文已含 <main>；模板会统一包一层，每页须恰好 1 个 main 地标')
-    out = TPL.format(title=html.escape(title), head_meta=head_meta(name, PAGES[name]),
+    out = TPL.format(title=html.escape(title), head_meta=head_meta(name, PAGES[name]), favicon=FAVICON,
                      css=css, extra=extra, body=body)
 
     # 守卫：自包含约束在构建期就拦住
@@ -401,6 +408,25 @@ def render(name):
     if problems:
         sys.exit(f'{name}: 违反自包含约束：' + '；'.join(problems))
     return out
+
+
+SITEMAP_NS = 'http://www.sitemaps.org/schemas/sitemap/0.9'
+
+
+def sitemap_xml(pages):
+    """sitemap.xml 全文：所有非辅助页，顺序即登记顺序。只写 loc，不写时间戳，逐字节可复现。
+
+    入口页是 SITE_URL + '/'，其余是 SITE_URL + '/' + 页名（不带 .html，与线上规范 URL 一致）。
+    sitemap 不是 HTML 页，不经自包含守卫。
+    """
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', f'<urlset xmlns="{SITEMAP_NS}">']
+    for name, pg in pages.items():
+        if pg.role == 'aux':
+            continue
+        path = '/' if pg.role == 'root' else f'/{name}'
+        lines.append(f'  <url><loc>{xml_escape(SITE_URL + path)}</loc></url>')
+    lines.append('</urlset>')
+    return '\n'.join(lines) + '\n'
 
 
 def main(argv):
@@ -435,6 +461,14 @@ def main(argv):
             f.write(out)
         rel = dst.relative_to(ROOT) if ROOT in dst.parents else dst
         print(f'{rel}  {len(out.encode("utf-8"))} B')
+    # 响应头规则：原样复制，与页面一样逐字节可复现。不做任何改写。
+    with open(SRC / '_headers', 'rb') as f:
+        (outdir / '_headers').write_bytes(f.read())
+    # sitemap 只依赖登记处，与页面集合无关，每次都写到输出目录
+    sm = sitemap_xml(PAGES)
+    with open(outdir / 'sitemap.xml', 'w', encoding='utf-8', newline='') as f:
+        f.write(sm)
+    print(f'sitemap.xml  {len(sm.encode("utf-8"))} B')
 
 
 if __name__ == '__main__':

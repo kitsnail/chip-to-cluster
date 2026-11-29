@@ -12,6 +12,7 @@ import pathlib
 import re
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 REPO = TOOLS.parent
@@ -506,6 +507,73 @@ class RealMain(unittest.TestCase):
                 self.assertEqual(out.count('</main>'), 1)
 
 
+class SitemapTests(unittest.TestCase):
+    """sitemap.xml 由 PAGES 生成：非辅助页、登记顺序、规范 URL、逐字节可复现。"""
+
+    NS = '{http://www.sitemaps.org/schemas/sitemap/0.9}'
+
+    def locs(self, xml_text):
+        root = ET.fromstring(xml_text)
+        self.assertEqual(root.tag, self.NS + 'urlset')
+        return [u.find(self.NS + 'loc').text for u in root.findall(self.NS + 'url')]
+
+    def test_contains_exactly_the_non_aux_pages_in_registration_order(self):
+        expected = [build.SITE_URL + ('/' if pg.role == 'root' else '/' + name)
+                    for name, pg in build.PAGES.items() if pg.role != 'aux']
+        self.assertEqual(self.locs(build.sitemap_xml(build.PAGES)), expected)
+
+    def test_excludes_404_and_notes(self):
+        locs = self.locs(build.sitemap_xml(build.PAGES))
+        self.assertFalse(any(u.endswith('/404') or u.endswith('/notes') for u in locs), locs)
+
+    def test_every_loc_starts_with_site_url(self):
+        for u in self.locs(build.sitemap_xml(build.PAGES)):
+            self.assertTrue(u.startswith(build.SITE_URL + '/'), u)
+
+    def test_root_entry_is_slash_and_pages_have_no_html_suffix(self):
+        locs = self.locs(build.sitemap_xml(build.PAGES))
+        self.assertEqual(locs[0], build.SITE_URL + '/')
+        for u in locs[1:]:
+            self.assertNotIn('.html', u)
+
+    def test_same_input_gives_identical_bytes(self):
+        self.assertEqual(build.sitemap_xml(build.PAGES), build.sitemap_xml(build.PAGES))
+
+    def test_no_timestamps(self):
+        text = build.sitemap_xml(build.PAGES)
+        self.assertNotIn('lastmod', text)
+        self.assertNotIn('<changefreq', text)
+
+    def test_header_and_trailing_newline(self):
+        text = build.sitemap_xml(build.PAGES)
+        self.assertTrue(text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n'))
+        self.assertTrue(text.endswith('</urlset>\n'))
+        self.assertIn('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', text)
+
+    def test_new_registered_page_adds_one_entry(self):
+        before = self.locs(build.sitemap_xml(build.PAGES))
+        pages = dict(build.PAGES)
+        pages['note-new'] = build.Page('新页', 'leaf', '01-overview', None, '读完能回答一件事')
+        after = self.locs(build.sitemap_xml(pages))
+        self.assertEqual(after, before + [build.SITE_URL + '/note-new'])
+
+    def test_loc_is_xml_escaped(self):
+        pages = {'00-index': build.PAGES['00-index'],
+                 'note-a&b': build.Page('x', 'leaf', '01-overview', None, '一句话')}
+        text = build.sitemap_xml(pages)
+        self.assertIn('/note-a&amp;b</loc>', text)
+        self.assertEqual(self.locs(text)[1], build.SITE_URL + '/note-a&b')
+
+    def test_main_writes_sitemap_into_out_dir(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            with contextlib.redirect_stdout(io.StringIO()):
+                build.main(['--out', tmp])
+            written = pathlib.Path(tmp, 'sitemap.xml').read_text(encoding='utf-8')
+        self.assertEqual(written, build.sitemap_xml(build.PAGES))
+
+
 class NotFoundCopy(unittest.TestCase):
     """404 页的文案须符合现状：入口页已是知识树，不再有「章节状态表」。"""
 
@@ -519,6 +587,79 @@ class NotFoundCopy(unittest.TestCase):
     def test_404_keeps_root_absolute_home_link(self):
         # 见 src/404.body.html 注释：必须根绝对，否则深层坏链会再次 404
         self.assertIn('href="/"', build.render('404'))
+
+
+class Favicon(unittest.TestCase):
+    """每页恰好一个 rel="icon"，且是 data: 的 SVG（不发起请求，不产生控制台 404）。"""
+
+    LINK = re.compile(r'<link\s[^>]*rel="icon"[^>]*>', re.I)
+
+    def test_every_real_page_has_exactly_one_icon_link(self):
+        for name in build.PAGES:
+            with self.subTest(name):
+                out = build.render(name)
+                links = self.LINK.findall(out)
+                self.assertEqual(len(links), 1, links)
+
+    def test_icon_is_inline_svg_data_uri(self):
+        for name in build.PAGES:
+            with self.subTest(name):
+                link = self.LINK.findall(build.render(name))[0]
+                m = re.search(r'href="([^"]*)"', link)
+                self.assertTrue(m and m.group(1).startswith('data:image/svg+xml,'), link)
+
+    def test_icon_data_uri_has_no_unencoded_delimiters(self):
+        for name in build.PAGES:
+            with self.subTest(name):
+                href = re.search(r'href="([^"]*)"', self.LINK.findall(build.render(name))[0]).group(1)
+                payload = href[len('data:image/svg+xml,'):]
+                for ch in '#<>"':
+                    self.assertNotIn(ch, payload)
+
+    def test_icon_is_guarded_as_self_contained(self):
+        self.assertEqual(build.find_violations(build.render('404')), [])
+
+
+class SecurityHeaders(unittest.TestCase):
+    """src/_headers 原样复制到输出目录，且含四个安全响应头；它不是页面，不进 HTML 守卫。"""
+
+    NAMES = ('X-Content-Type-Options', 'Referrer-Policy', 'X-Frame-Options', 'Content-Security-Policy')
+
+    def _build_to(self, outdir):
+        build.main(['--out', str(outdir)])
+
+    def test_headers_file_is_copied_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._build_to(tmp)
+            copied = pathlib.Path(tmp, '_headers').read_bytes()
+        self.assertEqual(copied, (REPO / 'src' / '_headers').read_bytes())
+
+    def test_headers_file_has_the_four_security_headers_on_all_paths(self):
+        text = (REPO / 'src' / '_headers').read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('/*\n'), 'rules must start with the /* block')
+        for name in self.NAMES:
+            with self.subTest(name):
+                self.assertRegex(text, r'(?m)^  ' + re.escape(name) + r': ')
+
+    def test_headers_file_is_within_cloudflare_limits(self):
+        lines = (REPO / 'src' / '_headers').read_text(encoding='utf-8').splitlines()
+        rules = [ln for ln in lines if ln and not ln.startswith(' ')]
+        self.assertLessEqual(len(rules), 100)  # 官方：最多 100 条规则（Headers 页，dateModified 2026-11-12）
+        for line in lines:
+            self.assertLessEqual(len(line), 2000)
+
+    def test_headers_is_not_treated_as_a_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._build_to(tmp)
+            names = sorted(p.name for p in pathlib.Path(tmp).iterdir())
+        self.assertIn('_headers', names)
+        self.assertFalse(any(n == '_headers.html' for n in names))
+        self.assertFalse(any(n.endswith('.html') and n.startswith('_') for n in names))
+
+    def test_headers_is_copied_when_building_a_subset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build.main(['--out', tmp, '404'])
+            self.assertTrue(pathlib.Path(tmp, '_headers').is_file())
 
 
 if __name__ == '__main__':
