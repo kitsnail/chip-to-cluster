@@ -54,7 +54,7 @@ PAGES = {
     'note-roce':   Page('训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选', 'leaf', '01-overview', 'backend',
                         '训练集群后端网络三条路各靠什么保证不丢包，怎么按自己的情况挑'),
     'note-overlay-underlay': Page('overlay 还是 underlay：Pod 的包怎么穿过底层网络', 'leaf', '01-overview', 'd1',
-                        '什么时候套一层封装（overlay）够用，什么需求要让底层网络直接路由 Pod IP（underlay），各付什么代价'),
+                        '底层网络不知道 Pod IP 时，封装（overlay）与让底层直接路由（underlay）各怎么让包过去、各付什么代价、怎么挑'),
     'note-gdr':    Page('GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚', 'leaf', '01-overview', 'accept',
                         '网卡怎么直接读写 GPU 显存，什么情况下会悄悄失效'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
