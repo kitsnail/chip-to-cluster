@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "python3 -I tools/build.py",
-    "test": "python3 -I tools/test_build.py && python3 -I tools/test_verify_sources.py",
+    "test": "python3 -I tools/test_build.py && python3 -I tools/test_verify_sources.py && python3 -I tools/test_mksource.py && python3 -I tools/test_gen_s3_tables.py",
     "check:deploy": "python3 -I tools/build.py && wrangler deploy --dry-run"
   },
   "devDependencies": {
