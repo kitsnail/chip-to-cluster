@@ -18,7 +18,7 @@ python3 -m http.server -d public 8000   # 本地预览
 
 - `src/<页名>.body.html`：页面正文，**唯一手写的地方**。`src/shared/base.css` 共享样式，
   `src/<页名>.extra.css` 可选。`src/_templates/` 是页型模板，复制后删注释再用。
-- `tools/build.py`：构建，含页面登记处 `PAGES`/`BRANCHES`、树规则与自包含守卫；`tools/test_build.py` 是守卫的测试，改守卫先改测试。`wrangler.jsonc`：站点行为。
+- `tools/build.py`：构建，含页面登记处 `PAGES`/`BRANCHES`、树规则、描述守卫与自包含守卫；站点地址 `SITE_URL`（og:url 用，换域名只改这一处）；`tools/test_build.py` 是守卫的测试，改守卫先改测试。`wrangler.jsonc`：站点行为。
 - `public/`：构建产物，已 gitignore，**不要手改**。
 - `docs/decisions/`：ADR。`docs/research/`：研究总结，页面论断的依据层，不构建、不发布，用法见「研究总结」一节。
 - `scratch/`：本地临时存放区，已 gitignore，不入库、不发布，用法见下节「临时存放区」。
@@ -42,8 +42,12 @@ python3 -m http.server -d public 8000   # 本地预览
 1. 先问：它挂在哪？按顺序找：①挂得上某个枝，写成叶；②挂不上，在干页加一个枝（`BRANCHES` 登记 + 干页加同名 `id`）；
    ③干页也放不下，才开新领域，**先问 kitsnail**；④暂无归处的留在 `scratch/`，不进发布树。
 2. 叶用 `src/_templates/` 里最贴近的页型模板，复制到 `src/note-<slug>.body.html`，删注释再用。
+   正文不写 `<main>`：模板统一包一层，每页恰好 1 个 main 地标（守卫检查）。
 3. 在 `PAGES` 登记 `Page(标题, 'leaf', '<干页名>', '<枝 id 或 None>', '<一句话：读完能回答什么>')`。
    一句话必填（守卫检查），树在叶名下显示；暂挂不上枝才用 `None`，并在 PR 里说明。
+   每个已登记页面都有**描述**，用于 `<meta name="description">` 与 `og:description`：有效值 = `desc or blurb`。
+   叶的一句话即描述，不必另写；干、根、辅助页没有一句话，须在 `Page` 的第 6 个字段 `desc` 里写一句（守卫检查，缺则构建失败并报页名）。
+   描述写简明的一句，不放具体项目规格与数字。
 4. 入口页 `00-index` 的树由 `<!--@tree-->` 占位符在构建时从 `PAGES`/`BRANCHES` 生成，**不要手写**，也没有第二份目录要补
    （[ADR-0008](docs/decisions/0008-notes-catalog-merged-into-tree.md)）。叶页页首回链写 `返回入口`。
 5. 站内链接只能指向已登记的页面，带 `#锚点` 的锚点必须存在（`check_links`）。还没写的页不要提前链，
