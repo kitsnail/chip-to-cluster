@@ -26,7 +26,12 @@ SRC = ROOT / 'src'
 SHARED = SRC / 'shared'
 DEFAULT_OUT = ROOT / 'public'
 
-# 页面登记处：页名 -> Page(标题, 角色, 父页, 所挂的枝, 一句话)。这是页面树的唯一事实来源（ADR-0007）。
+# 站点地址：og:url 与后续 sitemap 共用，换域名只改这一处。不得出现在页面正文的 href/src 里。
+SITE_URL = 'https://chip-to-cluster.kitsnail87.workers.dev'
+
+# 页面登记处：页名 -> Page(标题, 角色, 父页, 所挂的枝, 一句话, 描述)。这是页面树的唯一事实来源（ADR-0007）。
+#   描述：meta description 与 og:description 用，有效值 = desc or blurb；每个已登记页面都必须有（守卫检查）。
+#        叶的 blurb 已是「读完能回答什么」，通常不必另写 desc；干、根、辅助页没有 blurb，必须写 desc。
 #   角色 root  根：入口页，全站 1 个，无父页。
 #        trunk 干：一个领域的全景页，父页是根。
 #        leaf  叶：独立知识点页，父页是某个干；枝可暂缺（树上标为待挂接）；
@@ -34,19 +39,23 @@ DEFAULT_OUT = ROOT / 'public'
 #        aux   辅助页（目录、404）：不入树，无父页。
 # 枝是干页上的锚点，登记在下面的 BRANCHES；叶的「所挂的枝」必须在其父干的 BRANCHES 里。
 # 顺序仅影响默认构建与报错提示的顺序。
-Page = namedtuple('Page', 'title role parent branch blurb', defaults=('',))
+Page = namedtuple('Page', 'title role parent branch blurb desc', defaults=('', ''))
 
 PAGES = {
-    '00-index':    Page('chip-to-cluster · 入口', 'root', None, None),
-    '01-overview': Page('训练集群的 Pod 网络：缺口链全貌', 'trunk', '00-index', None),
-    'notes':       Page('知识点', 'aux', None, None),
+    '00-index':    Page('chip-to-cluster · 入口', 'root', None, None, '',
+                        '从芯片到集群：AI 算力与 Kubernetes 生态的个人技术知识树，按领域分干，干上挂枝与知识点。'),
+    '01-overview': Page('训练集群的 Pod 网络：缺口链全貌', 'trunk', '00-index', None, '',
+                        '训练 Pod 的网络怎么一步步长出来：每块网卡、每个地址、每条路由各解决上一步留下的哪个缺口。'),
+    'notes':       Page('知识点', 'aux', None, None, '',
+                        '知识点目录已并入入口页的树，本页只为旧链接保留。'),
     'note-sriov':  Page('SR-IOV：一块物理网卡怎么变成很多块', 'leaf', '01-overview', 'd2',
                         '一块物理网卡怎么变成很多块，一个 VF 怎么变成 Pod 里的一块网卡'),
     'note-roce':   Page('训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选', 'leaf', '01-overview', 'backend',
                         '训练集群后端网络三条路各靠什么保证不丢包，怎么按自己的情况挑'),
     'note-gdr':    Page('GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚', 'leaf', '01-overview', 'accept',
                         '网卡怎么直接读写 GPU 显存，什么情况下会悄悄失效'),
-    '404':         Page('404 · 页面不存在', 'aux', None, None),
+    '404':         Page('404 · 页面不存在', 'aux', None, None, '',
+                        '这一页不存在：链接可能写错，或这一页还没写。'),
 }
 
 # 枝：干页名 -> {锚点 id: 枝名}。锚点 id 必须真实存在于该干页正文里（守卫检查）。
@@ -105,6 +114,17 @@ def check_tree(pages, branches, body_of):
             if not re.search(r'\sid\s*=\s*["\']?' + re.escape(bid) + r'["\'\s>]', body):
                 problems.append(f'{trunk}: 枝 {bid} 在正文里找不到 id="{bid}" 锚点')
     return problems
+
+
+def page_desc(pg):
+    """页面的有效描述：desc 优先，叶回退到 blurb。"""
+    return (pg.desc or pg.blurb).strip()
+
+
+def check_descriptions(pages):
+    """每个已登记页面（含根、干、辅助页）都必须有描述，返回问题列表；空列表表示通过。"""
+    return [f'{name}: 缺少描述（Page 的 desc 字段；叶可用一句话 blurb）'
+            for name, pg in pages.items() if not page_desc(pg)]
 
 
 class _Hrefs(HTMLParser):
@@ -210,15 +230,31 @@ TPL = """<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
+{head_meta}
 <style>
 {css}
 {extra}</style>
 </head>
 <body>
+<main>
 {body}
+</main>
 </body>
 </html>
 """
+
+
+def head_meta(name, pg):
+    """<head> 里的描述与 og: 标签（HTML 片段）。内容转义；URL 只出现在 content 里，不带 .html。"""
+    path = '/' if pg.role == 'root' else f'/{name}'
+    desc = html.escape(page_desc(pg))
+    return '\n'.join([
+        f'<meta name="description" content="{desc}">',
+        f'<meta property="og:title" content="{html.escape(pg.title)}">',
+        f'<meta property="og:description" content="{desc}">',
+        '<meta property="og:type" content="website">',
+        f'<meta property="og:url" content="{SITE_URL}{path}">',
+    ])
 
 
 # ---- 自包含守卫 -------------------------------------------------------------
@@ -355,7 +391,10 @@ def render(name):
     extra = (read(extra_path).rstrip('\n') + '\n') if extra_path.exists() else ''
     if TREE_PLACEHOLDER in body:
         body = body.replace(TREE_PLACEHOLDER, render_tree(PAGES, BRANCHES))
-    out = TPL.format(title=html.escape(title), css=css, extra=extra, body=body)
+    if re.search(r'<main[\s>]', body, re.I):
+        sys.exit(f'{name}: 正文已含 <main>；模板会统一包一层，每页须恰好 1 个 main 地标')
+    out = TPL.format(title=html.escape(title), head_meta=head_meta(name, PAGES[name]),
+                     css=css, extra=extra, body=body)
 
     # 守卫：自包含约束在构建期就拦住
     problems = find_violations(out)
@@ -385,6 +424,7 @@ def main(argv):
             sys.exit(f'缺少源文件: src/{n}.body.html')
     problems = check_tree(PAGES, BRANCHES, lambda n: read(SRC / f'{n}.body.html'))
     problems += check_links(PAGES, lambda n: read(SRC / f'{n}.body.html'))
+    problems += check_descriptions(PAGES)
     if problems:
         sys.exit('页面树不合规：\n  ' + '\n  '.join(problems))
     outdir.mkdir(parents=True, exist_ok=True)
