@@ -1,6 +1,6 @@
 # 把 Pod 接进二层网络的附加网卡 CNI：macvlan、ipvlan、host-device、bridge、OVS、Multus
 
-- 支撑页面：暂无（slug 预留，页面写成后与之同名）
+- 支撑页面：`note-sriov`、`01-overview`
 - 最后核对：2026-11-28（内核文档与 ipvlan 缺省模式的复核日）。其余取自 2026-11-27 的抓取，2026-11-29 迁移，**迁移时未重新访问官方来源**
 
 ## 问题
