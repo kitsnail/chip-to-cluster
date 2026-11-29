@@ -1,8 +1,9 @@
 # overlay 与 underlay：Cilium、Calico 的边界，以及与 underlay 组合的约束
 
-- 支撑页面：`01-overview`
-- 最后核对：2026-11-27（抓取日）；Pod 共享 netns 一条取自 2026-11-28 的补充抓取。2026-11-29 迁移，**迁移时未重新访问官方来源**
-- 版本：Cilium 取 stable，页面自带 **1.20.5**；Calico 取 `docs.tigera.io/calico/latest`，页面无版本号
+- 支撑页面：`01-overview`、`note-overlay-underlay`
+- 取用日期：2026-11-29
+- 上游版本：Cilium 1.20.5（各页标题均显示）；Calico 3.33 (latest)（页面标题显示）；Multus master 分支（无版本号）
+- 来源：2026-11-29 按 ADR-0010 重新取证。旧笔记（2026-11-27 抓取）共 26 条论断，本页用的 13 条重新取证并拆成 25 行（取证中补了 4 行）；其余 13 条见 `d1-adjacent-claims.md`。原文落盘在本地 scratch，不入库。
 
 ## 问题
 
@@ -10,49 +11,50 @@
 
 ## 结论
 
-1. 节点之间 IP/UDP 可达，overlay 就够用；它对底层网络的依赖最少，是 Cilium 与 Calico 的默认形态。
-2. overlay 做不到的需求：Pod IP 直接对外路由、不接受隧道或 NAT、宿主 L2 段可达、组播广播、RDMA 与设备直通。后两项的原因分别是组播需要另开独立机制，设备归容器而两个 CNI 的数据面都不经手。
-3. Cilium 与 Calico 的官方文档都**不覆盖** SR-IOV 与设备直通路径（有可核验的负证据）。
-4. VXLAN 的 MTU：Cilium 写每包 50 字节开销；Calico 的 MTU 表给出 1500 对应 VXLAN(IPv4) 1450，两者互相印证。
-5. 多网卡返回路径一致，要靠 rp_filter 的取值与策略路由；附加网卡的默认路由会与主网卡冲突。
-6. Kubernetes 官方只要求「有一个实现网络模型的 CNI 插件」，**不引入「主 CNI」概念**；「主」的语义由 Multus 的 default network 定义。
+1. Calico 文档称 overlay 的主要好处是减少对底层网络的依赖。Cilium 文档称封装模式下，只要节点间能用 IP/UDP 互通，底层拓扑无关，但底层网络与防火墙须放行封装包（VXLAN 8472/UDP，Geneve 6081/UDP）。（依据：「overlay 的好处」「只要节点间能用」「Cilium 封装模式要求」三行）
+2. Cilium 未配置时默认跑在封装（overlay）模式，因为它对底层基础设施的要求最少。（依据：「未配置时 Cilium」一行）
+3. Calico 文档称 overlay 下 Pod IP 在集群外一般不可路由；个别负载需要直接可达时，可路由的 Pod IP 在运维上可能比 host network 更简单。（依据：「overlay 下 Pod IP」「个别负载需直接可达」两行）
+4. Calico 文档一般建议不用 overlay，理由是离开 workload 的包即上线包，性能最高、网络最简单；cross-subnet 模式下同子网内不封包，跨子网的包才封装。（依据：「Calico 官方一般建议」「cross-subnet 模式」「cross-subnet 模式下，跨子网」三行）
+5. 封装使可用 MTU 变小：Cilium 的 VXLAN 每包 50 字节开销，默认自动探测底层设备 MTU，可用 --mtu 覆盖。Calico 给出 MTU 表（网络 MTU 1500 时 IPv4 VXLAN 为 1450），并建议在不用 WireGuard、且 pod network 任一处使用 IPv4 VXLAN 时取「物理网络 MTU 减 50」。（依据：「Cilium 的 VXLAN 封装」「Cilium 自动探测」「可用 --mtu」「Calico MTU 表」「不用 WireGuard」五行）
+6. Cilium 组播是 beta 功能，要求内核 AMD64 ≥ 5.10、AArch64 ≥ 6.0，并要求 Cilium 配置为 vxlan 模式。文档 Limitations 称该操作须在每个使用组播的 CiliumNode 上做，但「该操作」所指原文未明确；组播组与订阅者既可逐 agent 用 cilium-dbg 配，也可用 cilium multicast add 一次加入所有节点。（依据：「组播在内核」「Cilium 组播是 beta」「Cilium 组播假定」「组播页 Limitations」四行）
 
 ## 论断与出处
 
-类型均为官方文档。取用日期 2026-11-27，另注除外。
+核对列取值见 ADR-0010：支持、部分、不确定、待核。
 
-| 论断 | 出处 | 范围与口径 |
-| --- | --- | --- |
-| overlay 是封装底层不认识的包（如 Pod IP）进底层认识的外层包；好处是减少对底层网络的依赖 | `https://docs.tigera.io/calico/latest/networking/determine-best-networking` | |
-| 未配置时 Cilium 自动跑在 overlay 模式，要求最少；只要节点间能用 IP/UDP 互通，底层拓扑无关 | `https://docs.cilium.io/en/stable/network/concepts/routing/` | |
-| overlay 下集群外无法直连 Pod IP；个别负载需要直接可达时，可路由的 Pod IP 在运维上可能比 host network 更简单 | Calico determine-best-networking | |
-| Calico 官方建议尽量不用 overlay：离开 workload 的包就是上线包，性能最高、网络最简单 | `https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip` | |
-| Calico 只为无封装（`ipipMode` 与 `vxlanMode` 均为 Never）的 IP 池应答宿主 L2 段；封装池被当作私有 Pod 网络，永不在宿主 L2 段通告 | `https://docs.tigera.io/calico/latest/networking/configuring/local-subnet-l2-reachability` | 同页记录：节点在同一 L2 段有多块网卡时，每块都会为代理 IP 应答，外部主机邻居表会在多个 MAC 间翻转 |
-| Cilium 组播是独立的 beta 机制，需在每个 CiliumNode 上手工开；内核要求 AMD64 ≥ 5.10、AArch64 ≥ 6.0 | `https://docs.cilium.io/en/stable/network/multicast/` | |
-| Multus 不分配设备：device plugin 通告资源，kubelet 逐容器分配 | `docs/device-resource-assignment.md`（multus-cni 仓库） | 设备归容器，两个 CNI 的数据面都不经手 |
-| 负证据：Cilium 1.20.5 的 `searchindex.js` 共 610 个 docname，`grep -ci` 得 `multus`、`sriov`、`sr-iov` 均为 0；`/en/stable/network/kubernetes/sr-iov/` 与 `.../multus/` 均 HTTP 404；Calico 的 `sitemap.xml` 全量 URL 无 `sriov`、`veth`、`host-device` 页 | 上述 URL | 只说明文档不覆盖，不说明功能不存在 |
-| cross-subnet 折中：同子网内不封包，性能同非 overlay | vxlan-ipip 页 | 逐字：「Packets sent within a single subnet are not encapsulated, so you get the performance of a non-overlay network.」 |
-| 同节点流量的机制只有两段间接原文：socket-LB 在 socket 层完成目的翻译、不再需要下层 NAT；eBPF host-routing 完全绕过 iptables 与上层主机栈 | `https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/`；`https://docs.cilium.io/en/stable/operations/performance/tuning/` | host-routing 要求 eBPF kube-proxy replacement 与 eBPF masquerading，且与 Istio 不兼容（GitHub issue 36022）。**没有官方专页**，「同节点流量不过物理网卡」这句的官方原文未取到 |
-| Cilium 每包 50 字节封装开销（VXLAN） | Cilium routing 页 | |
-| Calico MTU 表：网络 MTU 1500 时，IP-in-IP(IPv4) 1480、VXLAN(IPv4) 1450、VXLAN(IPv6) 1430、WireGuard(IPv4) 1440、WireGuard(IPv6) 1420；不用 WireGuard 而用 IPv4 VXLAN 时配物理网络 MTU 减 50 | `https://docs.tigera.io/calico/latest/networking/configuring/mtu` | 只对新建 workload 生效 |
-| Cilium 自动探测底层设备 MTU，可用 `--mtu` 覆盖；默认对 Pod endpoint 开 TCP PLPMTUD | tuning 页；`https://docs.cilium.io/en/stable/cmdref/cilium-agent/` | |
-| rp_filter 严格模式下，入包若接口不是 FIB 里的最优反向路径则校验失败并默认丢弃；非对称路由建议用 loose 模式；`conf/{all,interface}/rp_filter` 取较大值；缺省 0，部分发行版在启动脚本里开启 | `https://docs.kernel.org/networking/ip-sysctl.html` | |
-| `src_valid_mark` 为 0 时反向路径查找不含 fwmark；Linux 上 IP 地址属于整台主机而非某个接口（`arp_filter` 缺省 0 时内核可用其他接口的地址应答 ARP） | 同上 | 所以多网卡同网段时回包与 ARP 可能从「错的」网卡出去 |
-| 策略路由按源地址、目的地址、入接口、tos、fwmark 选路，是显式解；Cilium 自己也用 | `https://man7.org/linux/man-pages/man8/ip-rule.8.html`；Cilium routing 页 | 内核需 `CONFIG_FIB_RULES=y`（Cilium System Requirements） |
-| 附加网卡承担默认路由时，可能影响经集群默认网络转发流量 | `docs/how-to-use.md`（multus-cni 仓库） | 默认情况下 Pod 的默认路由走 eth0 |
-| Cilium kube-proxy replacement 的内核要求：≥ 5.10，或同等（如 RHEL 8.10 的 4.18） | `https://docs.cilium.io/en/stable/operations/system_requirements/` | 对应 Cilium 1.20.5。Spiderpool 的页面写「大于 4.19」，对应 Cilium 1.14.3，见 `spiderpool.md`。**两个口径各注文档版本，不合并** |
-| 默认 `kubeProxyReplacement=false`；设为 true 时，内核支持缺失则 agent 直接退出；direct routing 与 tunneling 模式都支持 | `https://docs.cilium.io/en/stable/network/kubernetes/kubeproxy-free/` | |
-| 多设备环境：direct routing 只能用一个设备（`nodePort.directRoutingDevice`）；列出的设备在所有节点上必须同名；XDP 加速在所有设备上开启，各设备驱动都要有原生 XDP 支持 | 同上 | |
-| 为 service mesh（如 Istio）或 KubeVirt、Kata、gVisor 这类 socket-LB 无效的场景，可绕过 socket-LB、回退到 veth 处的 tc 负载均衡（`--bpf-lb-sock-hostns-only`） | kubeproxy-free 页；cilium-agent cmdref | |
-| 其他限制：SCTP 只在少数基本情形下支持；NFS/SMB 挂 ClusterIP 在 socket-LB 下可能坏，需内核补丁；DSR NodePort 与 TCP Fast Open 冲突，官方建议切 snat 模式 | kubeproxy-free 页 Limitations | |
-| K8s 只要求有实现网络模型的 CNI 插件；该页全文无 Multus（`grep -ci multus` = 0） | `https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/` | |
-| 「主 CNI」在 Multus 中叫 default network：Multus 要求先装一个 CNI 作 Pod 到 Pod 网络，之后每个附加网络都是对它的补充 | `https://github.com/k8snetworkplumbingwg/multus-cni/blob/master/README.md` | |
-| Calico 可改用 host-local IPAM；请求特定地址或池等 Calico 特性需要 calico-ipam，host-local 下不可用；`usePodCidr` 从 `Node.podCIDR` 取子网 | `https://docs.tigera.io/calico/latest/reference/configure-cni-plugins` | |
-| Pod 内所有容器共享网络命名空间，含 IP 与端口；仅在 Pod 内，容器间可用 `localhost` 通信 | Kubernetes 官方文档源文件 `content/en/docs/concepts/workloads/pods/_index.md` | 2026-11-28 补充抓取，HTTP 200 |
+| 论断 | 类型 | 出处 | 取用日期 | 核对 | 范围与口径 |
+| --- | --- | --- | --- | --- | --- |
+| overlay 把底层不认识的包（如 Pod IP）封装进底层认识的外层包 | 官方文档 | https://docs.tigera.io/calico/latest/networking/determine-best-networking（L72，sha256 b184e4edc661） | 2026-11-29 | 支持 | 逐字：「Overlay networks work by encapsulating network packets that an underlying network doesn’t know how to handle (for example using pod IP addresses) within an outer packet which the underlying network does know how to handle (for example node IP addresses).」；版本：页面标题 3.33 (latest)；条件：原文是 Calico 文档对 overlay 的一般描述；「Pod IP」「节点 IP」在原文里是 for example 举例，页面不要写成必然 |
+| overlay 的好处是减少对底层网络的依赖 | 官方文档 | https://docs.tigera.io/calico/latest/networking/determine-best-networking（L73，sha256 b184e4edc661） | 2026-11-29 | 支持 | 逐字：「The main advantage of using an overlay network is that it reduces dependencies on the underlying network.」；版本：页面标题 3.33 (latest)；条件：原文是「main advantage」（主要好处），归属 Calico 文档；写成「主要好处」更贴原文 |
+| overlay 下 Pod IP 在集群外一般不可路由 | 官方文档 | https://docs.tigera.io/calico/latest/networking/determine-best-networking（L92，sha256 b184e4edc661） | 2026-11-29 | 支持 | 逐字：「If you are using an overlay network for your cluster, then pod IPs are not normally routable outside of the cluster.」；版本：页面标题 3.33 (latest) |
+| 个别负载需直接可达时，可路由的 Pod IP 运维上可能比 host network 更简单 | 官方文档 | https://docs.tigera.io/calico/latest/networking/determine-best-networking（L89，sha256 b184e4edc661） | 2026-11-29 | 支持 | 逐字：「If you have specialized workloads that mean some pods need to be directly accessible without going via Kubernetes services or Kubernetes ingress, then routable pod IPs can be operationally simpler than the alternative of using host networked pods.」；版本：页面标题 3.33 (latest)；条件：「直接可达」在原文指不经 Kubernetes Service 或 Ingress；比较对象是 host networked pods；归属 Calico 文档（可能更简单，非必然） |
+| Calico 官方一般建议不用 overlay；离开 workload 的包即上线包，性能最高、网络最简单 | 官方文档 | https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip（L69，sha256 3587be178a54） | 2026-11-29 | 支持 | 逐字：「In general, we recommend running Calico without network overlay/encapsulation. This gives you the highest performance and simplest network; the packet that leaves your workload is the packet that goes on the wire.」；版本：页面标题 3.33 (latest)；条件：原文是「In general」的一般性建议，归属 Calico；同页 L70 说明底层无法感知 workload IP 时选择性封装仍有用，页面不要写成「Calico 反对 overlay」 |
+| 只为无封装（ipipMode 与 vxlanMode 均为 Never）的 IP 池应答宿主 L2 段；封装池永不在宿主 L2 段通告 | 官方文档 | https://docs.tigera.io/calico/latest/networking/configuring/local-subnet-l2-reachability（L78，sha256 181b5fde7aff） | 2026-11-29 | 支持 | 逐字：「Calico answers only for IPs that belong to an IP pool with no encapsulation (ipipMode and vxlanMode both Never). Encapsulated pools are treated as private pod networks and are never advertised on the host L2 segment.」；版本：页面标题 3.33 (latest)；前提：localSubnetL2Reachability 设为 PodsAndLoadBalancers（见原文第 96 行）；条件：仅限 localSubnetL2Reachability 功能（默认 Disabled，须设为 PodsAndLoadBalancers，且还要建一个与宿主子网重叠的无封装 IP 池）的 ARP/NDP 应答；不能泛化为 Calico 的通告行为 |
+| cross-subnet 模式：同子网内不封包，性能同非 overlay | 官方文档 | https://docs.tigera.io/calico/latest/networking/determine-best-networking（L78，sha256 b184e4edc661） | 2026-11-29 | 支持 | 逐字：「Packets sent within a single subnet are not encapsulated, so you get the performance of a non-overlay network.」；版本：页面标题 3.33 (latest)；cross-subnet 模式；条件：Calico 的 cross-subnet 模式（VXLAN 与 IP-in-IP）；原文前提是同子网内底层网络作为 L2 网络 |
+| Calico MTU 表：网络 MTU 1500 时，IP-in-IP(IPv4) 1480、VXLAN(IPv4) 1450、VXLAN(IPv6) 1430、WireGuard(IPv4) 1440、WireGuard(IPv6) 1420 | 官方文档 | https://docs.tigera.io/calico/latest/networking/configuring/mtu（L88，sha256 5f9e8d3c9c7d） | 2026-11-29 | 支持 | 逐字：「Network MTU Calico MTU Calico MTU with IP-in-IP (IPv4) Calico MTU with VXLAN (IPv4) Calico MTU with VXLAN (IPv6) Calico MTU with WireGuard (IPv4) Calico MTU with WireGuard (IPv6) 1500 1500 1480 1450 1430 1440 1420」；版本：页面标题 3.33 (latest)；条件：表为 Calico 在无 WireGuard 等之外的常见 MTU 取值；原文 L86 强调应取路径上最小 MTU |
+| 不用 WireGuard 而用 IPv4 VXLAN 时，配置物理网络 MTU 减 50 | 官方文档 | https://docs.tigera.io/calico/latest/networking/configuring/mtu（L145，sha256 5f9e8d3c9c7d） | 2026-11-29 | 支持 | 逐字：「If you don't use WireGuard, but use IPv4 VXLAN anywhere in your pod network, configure MTU size as “physical network MTU size minus 50”.」；版本：页面标题 3.33 (latest)；条件：官方措辞是建议（L142「we recommend the following」）；前提是 pod network 任何位置用了 IPv4 VXLAN 且没有使用 WireGuard |
+| 未配置时 Cilium 自动跑在 overlay 模式，对底层要求最少 | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L114-116，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「When no configuration is provided, Cilium automatically runs in this mode as it is the mode with the fewest requirements on the underlying networking infrastructure.」；版本：页面显示 Cilium 1.20.5 documentation；条件：原文的「this mode」指 L113 小节标题 Encapsulation（VXLAN 或 Geneve，默认 VXLAN）；「overlay」是页面对「封装模式」的同义转述 |
+| 只要节点间能用 IP/UDP 互通，底层拓扑无关 | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L135-136，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「The topology of the underlying network is irrelevant as long as cluster nodes can reach each other using IP/UDP.」；版本：页面显示 Cilium 1.20.5 documentation；条件：仅适用 Cilium 封装模式；同节另要求底层网络与防火墙放行封装包（VXLAN 8472/UDP，Geneve 6081/UDP），L124-130 |
+| Cilium 的 VXLAN 封装每包 50 字节开销 | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L153-154，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「Due to adding encapsulation headers, the effective MTU available for payload is lower than with native-routing (50 bytes per network packet for VXLAN).」；版本：页面显示 Cilium 1.20.5 documentation；条件：原文只给「VXLAN 50 字节」，未区分 IPv4/IPv6；Calico L138 说 IPv6 VXLAN 为 70，页面不要把 Cilium 的 50 外推到 IPv6 |
+| 组播在内核 AMD64 ≥ 5.10、AArch64 ≥ 6.0 下才工作 | 官方文档 | https://docs.cilium.io/en/stable/network/multicast/（L113，sha256 a2d45132f2dd） | 2026-11-29 | 支持 | 逐字：「Multicast only works on kernels >= 5.10 for AMD64, and on kernels >= 6.0 for AArch64.」；版本：页面显示 Cilium 1.20.5 documentation；条件：主语是 Cilium 的 multicast 功能；同文档 L111-112 假定 Cilium 配置为 vxlan 模式，且为 beta |
+| Cilium 组播是 beta 功能 | 官方文档 | https://docs.cilium.io/en/stable/network/multicast/（L98-99，sha256 a2d45132f2dd） | 2026-11-29 | 支持 | 逐字：「This is a beta feature. Please provide feedback and file a GitHub issue if」；版本：页面显示 Cilium 1.20.5 documentation；条件：无 |
+| Cilium 自动探测底层设备 MTU | 官方文档 | https://docs.cilium.io/en/stable/operations/performance/tuning/（L572-573，sha256 4cb276f38dea） | 2026-11-29 | 支持 | 逐字：「Cilium will automatically detect the MTU of the underlying network devices.」；版本：页面标题 Cilium 1.20.5；条件：原文只说探测底层设备 MTU，未说是否自动扣除封装开销；页面不要由此推出「Cilium 自动按封装调小」 |
+| 可用 --mtu 覆盖自动探测的 MTU | 官方文档 | https://docs.cilium.io/en/stable/cmdref/cilium-agent/（L454，sha256 43f9e50ebbd3） | 2026-11-29 | 支持 | 逐字：「--mtu int Overwrite auto-detected MTU of underlying network」；版本：页面显示 cilium-agent — Cilium 1.20.5 documentation；条件：这是 cilium-agent 命令行标志的描述；Helm 配置路径本表未覆盖 |
+| 默认对 Pod endpoint 开启 TCP PLPMTUD | 官方文档 | https://docs.cilium.io/en/stable/operations/performance/tuning/（L578，sha256 4cb276f38dea） | 2026-11-29 | 支持 | 逐字：「Cilium enables Linux’s TCP Packetization Layer Path MTU Discovery by default for Pod endpoints.」；版本：页面标题 Cilium 1.20.5；条件：同页 L586-587 说可经 Helm 关闭；cmdref L464 的默认值是「blackhole」模式且未解释含义，页面只写「默认启用」，不要展开成「持续探测」 |
+| Cilium 1.9 引入 eBPF host-routing，目的是完全绕过 iptables 与上层主机网络栈 | 官方文档 | https://docs.cilium.io/en/stable/operations/performance/tuning/（L261-262，sha256 4cb276f38dea） | 2026-11-29 | 支持 | 逐字：「We introduced eBPF-based host-routing in Cilium 1.9 to fully bypass iptables and the upper host stack」；版本：页面标题 Cilium 1.20.5；条件：原文是目的陈述（to fully bypass）；条件：需要 eBPF 版 kube-proxy replacement 与 eBPF masquerading（L274-276），内核支持时自动启用（L264），与依赖 netfilter hook 的功能不兼容（L289-291） |
+| Multus 不分配设备：设备由 device plugin 通告资源，kubelet 逐容器分配 | 官方文档 | https://raw.githubusercontent.com/k8snetworkplumbingwg/multus-cni/master/docs/device-resource-assignment.md（L26-27，sha256 b75a7ba483e1） | 2026-11-29 | 支持 | 逐字：「Multus does not allocate devices. A device plugin advertises the resource, and kubelet assigns devices **per container**:」；版本：页面未显示版本，取 master 分支（非 stable），抓取日见取用日期；条件：仅限 device plugin 路径（NAD 的 resourceName 注解）；该文档 L67-68 还提到 DRA 示例在别处，页面不要把「Multus 不分配设备」推广到 DRA |
+| https://docs.cilium.io/en/stable/network/kubernetes/sr-iov/ 的 HEAD 请求返回 HTTP 404 | 实测 | curl 命令输出（命令与结果落盘在原文文件内）（L6，sha256 4a07b97f1648） | 2026-11-29 | 支持 | 逐字：「HTTP/2 404」；版本：页面标题版本 1.20.5 的站点；命令 curl --noproxy '*' -sI -L |
+| https://docs.cilium.io/en/stable/network/kubernetes/multus/ 的 HEAD 请求返回 HTTP 404 | 实测 | curl 命令输出（命令与结果落盘在原文文件内）（L6，sha256 9bd80df84b42） | 2026-11-29 | 支持 | 逐字：「HTTP/2 404」；版本：页面标题版本 1.20.5 的站点；命令 curl --noproxy '*' -sI -L |
+| Cilium 封装模式要求底层网络与防火墙放行封装包：VXLAN（默认）8472/UDP，Geneve 6081/UDP | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L124-130，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「The underlying network and firewalls must allow encapsulated packets: Encapsulation Mode Port Range / Protocol VXLAN (Default) 8472/UDP Geneve 6081/UDP」；版本：页面标题 Cilium 1.20.5 |
+| Cilium 组播假定 Cilium 配置为 vxlan 模式，且组播需要它 | 官方文档 | https://docs.cilium.io/en/stable/network/multicast/（L111-112，sha256 a2d45132f2dd） | 2026-11-29 | 支持 | 逐字：「This guide also assumes Cilium is configured with vxlan mode, which is required when using multicast capability.」；版本：页面标题 Cilium 1.20.5 |
+| 组播页 Limitations 称「该操作」须在每个使用组播的 CiliumNode 上做 | 官方文档 | https://docs.cilium.io/en/stable/network/multicast/（L161，sha256 a2d45132f2dd） | 2026-11-29 | 部分 | 逐字：「The operation needs to be done on each CiliumNode that uses multicast feature.」；版本：页面标题 Cilium 1.20.5；页面只能写：Limitations 称「The operation」须在每个使用组播的 CiliumNode 上做，「该操作」所指原文未明确；L148-153 另有 cilium multicast add 可令所有节点加入 |
+| Calico cross-subnet 模式下，跨子网的包会封装，与普通 overlay 一样减少对底层网络的依赖 | 官方文档 | https://docs.tigera.io/calico/latest/networking/determine-best-networking（L78，sha256 b184e4edc661） | 2026-11-29 | 支持 | 逐字：「Packets sent across subnets are encapsulated, like a normal overlay network, reducing dependencies on the underlying network」；版本：页面标题 3.33 (latest) |
 
 ## 官方未述与口径
 
-- **未述**：Cilium 对「同节点流量不过物理网卡」的直接表述（只有 socket-LB 与 host-routing 两段间接材料）；pause 或沙箱容器的官方说明（`kubernetes.io/blog/2016/10/the-almighty-pause-container/` 返回 404，Pods 页全文无 `pause`、`sandbox`）；Calico host-local IPAM 与 Multus 组合下 Pod IP 归属的官方示例（只取到两者各自的说法）。
-- **本轮未研究**：SR-IOV 与 Cilium 组合（官方文档 0 命中，需查仓库 issue 与文档外材料）；现网节点 `net.ipv4.conf.*.rp_filter` 的实际取值；Cilium IPAM 全模式对照（`network/concepts/ipam/` 返回 404，真实路径为 `network/concepts/ipam/index`，只读了 `ipam/kubernetes` 与 `ipam/cluster-pool`）。
-- **口径**：MTU 1450 的来历有三方互证（Cilium 的 50 字节、Calico 的表、另一来源记录的 Cilium eth0 MTU 1500 / route MTU 1450），其中第三项来自仓库外的实测记录，见 `pod-network-perf.md` 的说明，这里只用前两项。
-- **推断不是原文**：「同节点短路」只在上表给出两段间接原文，结论部分属推断。
+- 组播：旧笔记称「Cilium 组播需在每个 CiliumNode 上手工开启」，取证后只被部分支持。开启靠改 cilium-config 这个 ConfigMap（cilium-multicast.txt L115-116）；L161 Limitations 称「The operation」须在每个使用组播的 CiliumNode 上做，但「该操作」所指原文未明确；组播组与订阅者既可逐 agent 配（L120-122），也可用 cilium multicast add 一次加入所有节点（L148-153）。「集群级」是我们的注解，原文未写。
+- socket-LB：旧笔记「socket-LB 在 socket 层完成目的地址翻译、不再需要下层 NAT」本轮未入表。两段间接原文（cilium-kubeproxy-free.txt 约 L1032-1038；cilium-tuning.txt 约 L261-262）都没有「同节点」限定。表里只保留 eBPF host-routing 那一句。官方未述「同节点流量不过物理网卡」；「同节点短路」属推断，不是原文。
+- 仓库检索：旧笔记记录的 Cilium searchindex.js 共 610 个 docname 的 grep，以及 Calico sitemap 全量检索，本轮没有复现，不采用。只保留两条 HTTP 404 的实测（抓取日 2026-11-29）。这两条只说明该文档站点在抓取日没有这个地址，不说明 Cilium 不支持 SR-IOV。
+- 未研究：SR-IOV 与 Cilium 的组合。只探测过 sr-iov 与 multus 两个猜测地址（均返回 HTTP 404），未检索站内搜索；需查仓库 issue 与文档外材料，本页不作结论。
+- MTU 口径：1450 有两方互证，Cilium 的 50 字节开销与 Calico 的 MTU 表。旧笔记另有第三方记录（Cilium eth0 MTU 1500、route MTU 1450），来自仓库外的实测记录，见 pod-network-perf.md 的说明，本页不用。
+- 出处更正：cross-subnet「同子网内不封包」的逐字原文，旧笔记记在 vxlan-ipip 页，实在 determine-best-networking 页（L78）。
