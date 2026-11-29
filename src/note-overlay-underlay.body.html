@@ -1,0 +1,108 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">D1 · 决策</p>
+    <h1>Pod IP 要不要被底层网络直接认识</h1>
+    <p class="sub">集群内互通够用，还是要让集群外直接路由到 Pod？这一页讲两条路各自的代价，以及折中的办法。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+
+    <div class="dec-status">
+      <span class="st is-conditional">视条件</span>
+      <span class="meta">前提：Pod 总得先有一块网卡；结论取决于集群外是否需要直接访问 Pod IP。</span>
+    </div>
+
+    <div class="dec-verdict"><p><b>集群内互通够用，选 overlay；Pod IP 要被集群外直接路由，选 underlay。</b>代价分别是封装使每个包能带的数据变少，和底层网络要认识 Pod 地址。</p></div>
+
+    <div class="dec-gap">
+      <div class="kv"><span class="k">缺口</span><div class="v"><p>每个 Pod 总得先有一个 IP。但这个 IP 不是底层网络分配的，默认情况下底层交换机和路由器只认识节点的地址。一个包从节点 X 上的 Pod 发往节点 Y 上的 Pod，源和目的都是 Pod IP，底层不知道该往哪个节点送。</p></div></div>
+      <div class="kv"><span class="k">问题</span><div class="v"><p>这个包怎么到达 Y：把 Pod 的包套进底层认识的外层包里（这种做法叫封装，即 overlay），还是让底层直接认识 Pod IP？</p></div></div>
+    </div>
+
+    <div class="dec-criteria">
+      <h3>判据</h3>
+      <p>两条路的区别，只在一件事上：底层网络看见的是谁的地址。封装是把 Pod 的包放进一个外层包，外层用底层认识的地址（例如节点 IP），底层只读外层，所以它不需要认识 Pod IP。让底层直接认识 Pod IP，就不用封装，这条路叫 underlay。</p>
+      <figure class="fig">
+        <div class="figbox">
+<svg viewBox="0 0 900 310" role="img" aria-label="封装的嵌套结构：最外层是底层认识的地址（例如节点 IP）的以太网与 IP 头，往里依次是外层 UDP、封装头，最里面是 Pod 的包，底层只读最外层" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<rect x="20" y="20" width="860" height="270" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+<text x="36" y="46" font-size="13.5" font-weight="700" fill="#4f46e5">外层以太网 / IP 头：底层认识的地址（例如节点 IP）</text>
+<rect x="40" y="62" width="820" height="200" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="56" y="88" font-size="13" font-weight="700" fill="#0d9488">外层 UDP：VXLAN 默认 8472/UDP，Geneve 6081/UDP</text>
+<rect x="60" y="102" width="780" height="150" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="76" y="128" font-size="13" font-weight="700" fill="#b45309">封装头：VXLAN 或 Geneve 的头部</text>
+<rect x="80" y="142" width="740" height="98" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.8"/>
+<text x="96" y="170" font-size="13" font-weight="700" fill="#475569">内层：Pod 的包，源与目的是 Pod IP</text>
+<text x="96" y="196" font-size="12.5" fill="#334155">底层交换机和路由器不认识这一层的地址</text>
+<text x="36" y="276" font-size="12.5" fill="#64748b">底层设备转发时只读最外层；只有到达目的节点、拆开外层后，才看见 Pod 的包。</text>
+</svg>
+        </div>
+        <figcaption><b>读法：</b>嵌套的意思是「外面的包套着里面的包」。从外到内读：最外层的地址是底层设备唯一看的东西；拆开外层，才看见 Pod 的包。</figcaption>
+      </figure>
+      <div class="kv"><span class="k">判据</span><div class="v"><p>看需求里有没有下面这些项。满足的只要节点间 IP/UDP 能通，就选封装；有任何一项要求底层直接认识 Pod IP，就要让 Pod IP 对底层可见。</p></div></div>
+      <table class="tbl">
+        <thead><tr><th>需求</th><th>做法</th></tr></thead>
+        <tbody>
+          <tr><td>集群只要节点间 IP/UDP 能通，并放行封装包的 UDP 端口（Cilium：VXLAN 8472/UDP，Geneve 6081/UDP）</td><td><span class="fit">overlay（封装）</span></td></tr>
+          <tr><td>Pod IP 要被集群外直接访问</td><td>让 Pod IP 对底层可见（路由），不封装</td></tr>
+          <tr><td>追求性能与简单</td><td>不用 overlay；Calico 一般建议这样做</td></tr>
+          <tr><td>同子网多、跨子网少</td><td>Calico 的 cross-subnet 模式：同子网不封装，只有跨子网的包才封装</td></tr>
+          <tr><td>宿主二层段（节点所在的同一个以太网段）可达</td><td>Calico 的 localSubnetL2Reachability 功能（默认关闭）只对无封装的 IP 池应答；封装的池永不在宿主二层段通告</td></tr>
+          <tr><td>组播</td><td>Cilium 组播是 beta 功能，要求 vxlan 模式，即封装</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="dec-alt">
+      <table class="tbl nowrap-1">
+        <thead><tr><th>备选</th><th>适用于</th><th>代价</th><th>出处</th></tr></thead>
+        <tbody>
+          <tr><td>overlay（封装）</td><td><span class="fit">节点间 IP/UDP 能通，集群内互通</span></td><td>每个包可用的数据变少；Pod IP 在集群外一般不可路由</td><td>见页脚</td></tr>
+          <tr><td>让 Pod IP 对底层可见（路由，不封装）</td><td><span class="fit">Pod IP 要被集群外直接访问</span></td><td>底层网络要能把 Pod 地址送到对应节点；具体做法本页不展开</td><td>见页脚</td></tr>
+          <tr><td>cross-subnet（折中）</td><td><span class="fit">同子网多、跨子网少</span></td><td>同子网内不封装；跨子网的包仍要封装，仍有 overlay 那行的 MTU 代价</td><td>见页脚</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="dec-cost">
+      <div class="kv"><span class="k">MTU</span><div class="v"><p>MTU 是一个包最多能带的字节数。下面取网络 MTU 为 1500，与 Calico 的 MTU 表一致。封装要在外面多套一层头，外层占的字节从同一个 1500 里扣掉，内层 Pod 的包能用的就少了。Cilium 的 VXLAN 每包多 50 字节，所以内层最多 1450。Calico 的 MTU 表给出同样的数：网络 MTU 1500 时，IPv4 VXLAN 为 1450，IP-in-IP 为 1480。Calico 建议：不用 WireGuard、且 pod network 任何位置用了 IPv4 VXLAN 时，把物理网络 MTU 减 50 作为 Pod 网络的 MTU。</p></div></div>
+      <div class="kv"><span class="k">Pod IP</span><div class="v"><p>封装之后，集群外的路由器看不到 Pod 段。Calico 文档称，overlay 下 Pod IP 在集群外一般不可路由；只有少数负载需要不经 Service 或 Ingress 直接可达，这时可路由的 Pod IP 在运维上可能比 host network 更简单。</p></div></div>
+      <div class="kv"><span class="k">性能</span><div class="v"><p>不封装的包，离开 workload 时就是上线的包，没有额外的头，Calico 一般建议这样做，它说这样性能最高、网络最简单。cross-subnet 模式下，同子网内的流量同样不封装，只有跨子网的流量付封装的代价。</p></div></div>
+    </div>
+
+    <div class="dec-evidence">
+      <div class="kv"><span class="k">证据与口径</span><div class="v"><p>依据与残余不确定性见页脚「来源与口径」。</p></div></div>
+    </div>
+
+    <div class="dec-revisit">
+      <h3>何时重审</h3>
+      <ul>
+        <li>出现要求集群外直接访问 Pod IP 的需求。</li>
+        <li>要在集群里跑组播，而 Cilium 组播仍是 beta 功能。</li>
+        <li>物理网络 MTU 变了，或 pod network 换了封装方式（如 WireGuard）。</li>
+        <li>底层网络或防火墙不放行封装包（VXLAN 8472/UDP，Geneve 6081/UDP）。</li>
+      </ul>
+    </div>
+
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>依据取自 Cilium 1.20.5 文档的 routing、tuning、multicast 页，以及 cmdref 中 cilium-agent 的 --mtu 说明；Calico 3.33 (latest) 文档的 determine-best-networking、vxlan-ipip、local-subnet-l2-reachability、mtu 页。取用日期 2026-11-29，版本取各页标题所示。</li>
+        <li>Cilium 文档未说明：同一节点上的 Pod 之间的流量是否经过物理网卡，本页不下结论。</li>
+        <li>Cilium 文档说明会自动探测底层设备的 MTU，但未说明探测结果是否已扣除封装开销；本页不据此推断。</li>
+        <li>Cilium 的 50 字节开销只给了 VXLAN，未区分 IPv4 与 IPv6；Calico 的 MTU 表里 IPv6 VXLAN 为 1430，本页不把 50 字节外推到 IPv6。</li>
+        <li>设备直通（如 SR-IOV）与 overlay 的关系本页未研究。仅探测过两个猜测的文档地址，均返回 HTTP 404，这不说明 Cilium 是否支持 SR-IOV，本页不作结论。</li>
+        <li>组播：Cilium 组播页 Limitations 称「The operation」须在每个使用组播的 CiliumNode 上做，但文档中「该操作」所指未明确，本页只写到这一层。</li>
+      </ul>
+    </footer>
+  </div>
+</section>

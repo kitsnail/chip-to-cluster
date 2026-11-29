@@ -53,6 +53,8 @@ PAGES = {
                         '一块物理网卡怎么变成很多块，一个 VF 怎么变成 Pod 里的一块网卡'),
     'note-roce':   Page('训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选', 'leaf', '01-overview', 'backend',
                         '训练集群后端网络三条路各靠什么保证不丢包，怎么按自己的情况挑'),
+    'note-overlay-underlay': Page('overlay 还是 underlay：Pod IP 要不要被底层网络直接认识', 'leaf', '01-overview', 'd1',
+                        '什么时候封装（overlay）够用，什么需求要让 Pod IP 对底层可见（underlay），各付什么代价'),
     'note-gdr':    Page('GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚', 'leaf', '01-overview', 'accept',
                         '网卡怎么直接读写 GPU 显存，什么情况下会悄悄失效'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
