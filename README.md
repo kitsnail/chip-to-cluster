@@ -40,8 +40,8 @@ Cloudflare Workers 静态资源，Git 集成，生产分支 `main`。配置分�
 `public/` 入库的理由与切换顺序见 [ADR-0012](docs/decisions/0012-commit-public-artifacts.md)。
 以上设置以 kitsnail 在 dashboard 的实际设置为准，本文件不核实 dashboard 的当前值。
 
-**版本固定**：Python 由 `.python-version` 固定，Wrangler 与 npm 由 `package.json` + `package-lock.json` 固定。
-Cloudflare 构建镜像的默认版本会更新，不固定就会漂移。（据官方文档，Workers Builds 读取这些文件；是否生效以构建日志为准。）
+**版本固定**：Python 版本只写在 `.github/workflows/build.yml`（CI 用），**仓库里不放 `.python-version`、`runtime.txt`**：
+Cloudflare 构建镜像会读它们并安装对应版本，而本站已不在 Cloudflare 构建（ADR-0013）。Wrangler 与 npm 由 `package.json` + `package-lock.json` 固定。
 
 **为什么是 Workers 而不是 Pages**：官方文档对新站点写「For new static sites and full-stack applications, start with Cloudflare Workers」；
 静态请求「Requests to static assets are free and unlimited」，本站没有 Worker 脚本，不占请求额度。
