@@ -166,6 +166,51 @@ class Allowed(GuardCase):
         self.assertIn('.x{background', out)
 
 
+class LinkRules(unittest.TestCase):
+    """站内链接必须指向已登记的页面；带锚点的，锚点必须真实存在。树上不留死链。"""
+
+    P = build.Page
+    PAGES = {
+        'idx': P('入口', 'root', None, None),
+        'tr': P('干', 'trunk', 'idx', None),
+        'ax': P('辅助', 'aux', None, None),
+    }
+    BODIES = {'idx': '<p>x</p>', 'tr': '<h3 id="b1">x</h3>', 'ax': '<p>x</p>'}
+
+    def check(self, **bodies):
+        b = dict(self.BODIES, **bodies)
+        return build.check_links(self.PAGES, lambda n: b[n])
+
+    def test_valid_links_pass(self):
+        self.assertEqual(self.check(idx='<a href="tr.html">a</a><a href="tr.html#b1">b</a><a href="ax.html">c</a>'), [])
+
+    def test_link_to_unregistered_page(self):
+        problems = self.check(tr='<a href="ghost.html">x</a>')
+        self.assertTrue(problems)
+        self.assertIn('tr', problems[0])
+        self.assertIn('ghost.html', problems[0])
+
+    def test_index_html_means_the_root_page(self):
+        pages = {'00-index': self.P('入口', 'root', None, None)}
+        self.assertEqual(build.check_links(pages, lambda n: '<a href="index.html">x</a>'), [])
+        self.assertTrue(build.check_links(pages, lambda n: '<a href="00-index.html">x</a>'))
+
+    def test_missing_anchor_in_target(self):
+        problems = self.check(idx='<a href="tr.html#nope">x</a>')
+        self.assertTrue(problems)
+        self.assertIn('#nope', problems[0])
+
+    def test_unquoted_href_is_checked_too(self):
+        self.assertTrue(self.check(idx='<a href=ghost.html>x</a>'))
+
+    def test_non_page_hrefs_are_ignored(self):
+        self.assertEqual(self.check(idx='<a href="#top">a</a><a href="">b</a><a href="mailto:a@b.c">c</a><a href="/">d</a>'), [])
+
+    def test_real_pages_have_no_dead_links(self):
+        problems = build.check_links(build.PAGES, lambda n: build.read(build.SRC / f'{n}.body.html'))
+        self.assertEqual(problems, [])
+
+
 class TreeRender(unittest.TestCase):
     """render_tree：从登记处生成入口页的树，只含已登记的页，按登记顺序，输出确定。"""
 
