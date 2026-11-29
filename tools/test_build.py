@@ -731,6 +731,17 @@ class ResearchRules(unittest.TestCase):
         self.assertIn('roce', problems[0])
         self.assertIn('note-a', problems[0])
 
+    def test_empty_verification_cell_is_reported_like_pending(self):
+        # 空格等于没核对：守卫不能只认「待核」两个字，否则漏填的行会悄悄放行。
+        doc = ('- 支撑页面：`note-a`\n\n'
+               '| 论断 | 类型 | 核对 |\n|---|---|---|\n'
+               '| x | 官方文档 | 支持 |\n| y | 二手 |  |\n')
+        problems = self.check(roce=doc)
+        self.assertEqual(len(problems), 1)
+        self.assertIn('roce', problems[0])
+        self.assertIn('note-a', problems[0])
+        self.assertIn('为空', problems[0])
+
     def test_pending_word_in_prose_is_not_reported(self):
         doc = self.OK_DOC + '\n说明：「待核」表示尚未核对，本文件无此取值。\n'
         self.assertEqual(self.check(prose=doc), [])
