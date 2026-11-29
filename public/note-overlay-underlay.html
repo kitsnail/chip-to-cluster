@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>overlay 还是 underlay：Pod 的包怎么穿过底层网络</title>
+<meta name="description" content="什么时候套一层封装（overlay）够用，什么需求要让底层网络直接路由 Pod IP（underlay），各付什么代价">
+<meta property="og:title" content="overlay 还是 underlay：Pod 的包怎么穿过底层网络">
+<meta property="og:description" content="什么时候套一层封装（overlay）够用，什么需求要让底层网络直接路由 Pod IP（underlay），各付什么代价">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chip-to-cluster.kitsnail87.workers.dev/note-overlay-underlay">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='5'%20fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   ai-cluster-network · 共享样式（派生自 pod-network-survey/src/shared/survey.css）
+   已删除：导航条、学习进度、简版/详版开关、证据 chip、课时/分组卡。
+   保留：设计令牌、hero、sec、card、tbl、figure/figbox、callout、footer。
+   新增：页顶返回入口 .topbar；决策页 .dec-*；手册页 .rb-*；排障页 .ts-*。
+   ============================================================ */
+:root{
+  --ink:#0f172a; --body:#334155; --muted:#56647a; --faint:#5d6c81;
+  /* muted / faint 用于小字，须在 #f6f8fb、#fff 上 ≥4.5:1（WCAG AA）；曾为 #64748b / #94a3b8，分别 4.47 与 2.41 */
+  --line:#e2e8f0; --bg:#f6f8fb; --card:#ffffff;
+  --indigo:#4f46e5; --indigo-bg:#eef2ff; --indigo-line:#c7d2fe;
+  --teal:#0d9488; --teal-bg:#f0fdfa; --teal-line:#99f6e4;
+  --amber:#b45309; --amber-bg:#fffbeb; --amber-line:#fcd34d;
+  --rose:#be123c; --rose-bg:#fff1f2; --rose-line:#fecdd3;
+  --slate:#475569; --slate-bg:#f1f5f9; --slate-line:#cbd5e1;
+  --mono:'SF Mono',ui-monospace,Menlo,Consolas,'Liberation Mono',monospace;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--body);
+  font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif;
+  font-size:15px; line-height:1.75;
+}
+.wrap{max-width:1080px; margin:0 auto; padding:0 20px}
+
+/* ---------- 页顶返回入口：纯链接，不做导航条 ---------- */
+.topbar{background:var(--bg); border-bottom:1px solid var(--line)}
+.topbar .wrap{padding-top:9px; padding-bottom:9px}
+.backlink{display:inline-block; font-size:13px; color:var(--muted); text-decoration:none; padding:2px 10px 2px 8px; border:1px solid var(--line); border-radius:999px; background:#fff}
+.backlink::before{content:"←"; margin-right:6px}
+.backlink:hover{color:var(--indigo); border-color:var(--indigo-line)}
+
+/* ---------- 顶部 ---------- */
+.hero{background:linear-gradient(160deg,#1e1b4b 0%,#312e81 58%,#0f766e 100%); color:#e2e8f0; padding:42px 0 34px}
+.kicker{font-size:12.5px; letter-spacing:.16em; color:#a5b4fc; margin:0 0 10px}
+.hero h1{font-size:29px; line-height:1.35; margin:0 0 10px; color:#fff; font-weight:700}
+.hero .sub{margin:0 0 22px; color:#c7d2fe; font-size:14.5px; max-width:78ch}
+.verdict{background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.22); border-radius:12px; padding:14px 18px}
+.verdict p:last-child{margin-bottom:0}
+.verdict b{color:#fff}
+.verdict .tag{display:inline-block; font-size:12px; color:#0f172a; background:#5eead4; border-radius:999px; padding:1px 10px; margin-right:10px; font-weight:700}
+.stats{display:flex; gap:30px; flex-wrap:wrap; margin-top:22px}
+.stat .v{color:#fff; font-size:20px; font-weight:700; line-height:1.3}
+.stat .k{color:#a5b4fc; font-size:12.5px}
+.hero .readpath{margin:20px 0 0; font-size:13.5px; color:#c7d2fe; max-width:80ch}
+.hero .readpath b{color:#fff}
+.hero .readpath a{color:#5eead4}
+
+/* ---------- 版块 ---------- */
+.sec{padding:38px 0 6px}
+.sec > .wrap > .label, .sec > .label{font-size:12px; letter-spacing:.14em; color:var(--faint); margin:0 0 6px}
+.sec h2{font-size:22px; color:var(--ink); margin:0 0 8px; line-height:1.4}
+.sec .lead{margin:0 0 20px; color:var(--body); font-size:15px; max-width:80ch}
+.sec h3{font-size:16px; color:var(--ink); margin:26px 0 10px}
+.sec h4{font-size:14.5px; color:var(--ink); margin:20px 0 8px}
+p{margin:0 0 12px}
+a{color:var(--indigo)}
+strong{color:var(--ink)}
+code{font-family:var(--mono); font-size:.88em; background:#f1f5f9; border:1px solid var(--line); border-radius:4px; padding:1px 5px; color:#0f172a; overflow-wrap:break-word}
+pre{background:#0f172a; color:#e2e8f0; border-radius:10px; padding:14px 16px; overflow-x:auto; font-family:var(--mono); font-size:12.5px; line-height:1.7; margin:0 0 14px}
+pre code{background:none; border:0; padding:0; color:inherit; white-space:pre; overflow-wrap:normal}
+.cmt{color:#64748b}
+
+/* ---------- 通用卡片 / 标记 ---------- */
+.grid{display:grid; gap:14px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+@media (max-width:820px){.g3{grid-template-columns:1fr} .g2{grid-template-columns:1fr}}
+.card{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+.card h3,.card h4{margin:0 0 6px; font-size:15px; color:var(--ink)}
+.card p:last-child{margin-bottom:0}
+.card .n{display:inline-block; font-family:var(--mono); font-size:11.5px; color:var(--indigo); background:var(--indigo-bg); border-radius:4px; padding:0 6px; margin-right:8px}
+.card.teal{border-color:var(--teal-line); background:var(--teal-bg)}
+.card.warn{border-color:var(--amber-line); background:var(--amber-bg)}
+.card.grey{background:#fbfcfe}
+.mark{font-size:11.5px; font-weight:700; border-radius:999px; padding:0 8px; white-space:nowrap; display:inline-block}
+.mark.ok{background:#ecfdf5; color:#047857; border:1px solid #a7f3d0}
+.mark.warnm{background:var(--amber-bg); color:var(--amber); border:1px solid var(--amber-line)}
+.mark.ask{background:#f1f5f9; color:#475569; border:1px solid var(--line)}
+.pill{display:inline-block; font-size:11.5px; border-radius:6px; padding:1px 8px; background:#f1f5f9; color:var(--muted); border:1px solid var(--line); white-space:nowrap}
+.pill.hi{background:var(--indigo-bg); color:var(--indigo); border-color:var(--indigo-line)}
+.pill.bad{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.pill.good{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+
+/* ---------- 提示块 ---------- */
+.callout{border-left:4px solid var(--indigo); background:var(--indigo-bg); border-radius:0 10px 10px 0; padding:14px 18px; margin:0 0 16px}
+.callout.warn{border-color:var(--amber); background:var(--amber-bg)}
+.callout.danger{border-color:var(--rose); background:var(--rose-bg)}
+.callout.teal{border-color:var(--teal); background:var(--teal-bg)}
+.callout .t{font-weight:700; color:var(--ink); margin:0 0 6px}
+.callout p:last-child{margin-bottom:0}
+.takeaway{display:flex; gap:12px; align-items:baseline; background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 10px 10px 0; padding:11px 16px; margin:0 0 18px; font-size:14.5px; color:var(--ink)}
+.takeaway b{color:var(--indigo); white-space:nowrap; font-size:13px; letter-spacing:.02em}
+
+/* ---------- 表格 ---------- */
+.tbl{width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:13.5px; margin:0 0 16px}
+.tbl th{background:#f1f5f9; color:var(--ink); text-align:left; font-weight:700; padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+.tbl td{padding:10px 12px; border-bottom:1px solid #eef2f7; vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:nth-child(even){background:#fcfdfe}
+.tbl code{white-space:nowrap}
+.tbl.nowrap-1 td:first-child{white-space:nowrap}
+.tbl .c{text-align:center}
+@media (max-width:820px){.tbl{display:block; overflow-x:auto}}
+
+/* ---------- 图：窄屏横向滑动，不压缩 ---------- */
+figure.fig{margin:0 0 20px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 16px 10px}
+figure.fig svg{display:block; width:100%; height:auto}
+figcaption{font-size:12.5px; color:var(--muted); margin-top:10px; padding-top:10px; border-top:1px dashed var(--line)}
+figcaption b{color:var(--ink)}
+.figbox{overflow-x:auto}
+.figbox svg{min-width:760px}
+
+/* ---------- 页脚：来源与口径 ---------- */
+footer{margin-top:46px; padding:20px 0 64px; border-top:1px solid var(--line); font-size:13px; color:var(--muted)}
+footer a{color:var(--muted)}
+footer h4{color:var(--ink); font-size:13.5px; margin:16px 0 6px}
+footer h4:first-child{margin-top:0}
+footer ul{margin:0 0 10px; padding-left:20px}
+footer li{margin:0 0 3px}
+footer code{font-size:12.5px}
+
+/* ============================================================
+   页型样式 · 键值行（决策 / 手册 / 排障共用的版式）
+   一行 = 左侧小标签 .k + 右侧内容 .v；窄屏标签叠到内容上方
+   ============================================================ */
+.dec-status,.dec-gap,.dec-criteria,.dec-cost,.dec-evidence,.dec-revisit,
+.rb-precheck,.rb-step,.rb-rollback,.ts-symptom{
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+  padding:14px 18px; margin:0 0 16px;
+}
+.kv{display:flex; gap:14px; margin:0 0 9px; font-size:14px}
+.kv:last-child{margin-bottom:0}
+.kv > .k{flex:0 0 76px; font-size:12px; color:var(--faint); padding-top:3px}
+.kv > .v{flex:1; min-width:0; margin:0; color:var(--body)}
+.kv > .v > p:last-child,.kv > .v > ul:last-child,.kv > .v > ol:last-child{margin-bottom:0}
+.kv > .v > pre{margin-bottom:0}
+@media (max-width:640px){.kv{flex-direction:column; gap:2px} .kv > .k{flex:none}}
+
+/* ---------- 决策页（D1–D4）：状态 → 结论 → 缺口 → 判据 → 备选 → 代价 → 证据 → 重审 ---------- */
+.dec-status{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 16px; font-size:13.5px}
+.dec-status .st{max-width:100%; font-size:12px; font-weight:700; border-radius:999px; padding:1px 11px; border:1px solid var(--slate-line); background:var(--slate-bg); color:var(--slate)}
+.dec-status .st.is-decided{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+.dec-status .st.is-conditional{background:var(--amber-bg); color:var(--amber); border-color:var(--amber-line)}
+.dec-status .st.is-open{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.dec-status .meta{color:var(--muted)}
+.dec-verdict{background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 12px 12px 0; padding:14px 18px; margin:0 0 16px; font-size:15.5px; color:var(--ink); line-height:1.7}
+.dec-verdict b{color:var(--indigo)}
+.dec-verdict p:last-child{margin-bottom:0}
+.dec-gap{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.dec-gap .kv > .k{color:var(--amber); font-weight:700}
+.dec-criteria{border-left:4px solid var(--teal)}
+.dec-alt{margin:0 0 16px}                         /* 容器：内放 table.tbl */
+.dec-alt .tbl{margin-bottom:0}
+.dec-alt .tbl td.pick,.dec-alt .tbl th.pick{background:var(--teal-bg)}
+.dec-alt .tbl .fit{color:#047857; font-weight:700}
+.dec-alt .tbl .nofit{color:var(--rose); font-weight:700}
+.dec-cost{border-left:4px solid var(--rose); background:var(--rose-bg); border-color:var(--rose-line); border-left-color:var(--rose)}
+.dec-cost .kv > .k{color:var(--rose); font-weight:700}
+.dec-evidence{background:#fbfcfe; font-size:13.5px}
+.dec-revisit{border-left:4px solid var(--slate); background:#fbfcfe}
+.dec-revisit ul{margin:0; padding-left:20px}
+.dec-revisit li{margin:0 0 4px}
+
+/* ---------- 手册页：前置检查 → 步骤（做什么 / 期望输出 / 失败看哪）→ 回滚 ---------- */
+.rb-precheck{border-left:4px solid var(--indigo)}
+.rb-precheck ul{margin:0; padding-left:0; list-style:none}
+.rb-precheck li{position:relative; padding:2px 0 2px 24px; font-size:14px}
+.rb-precheck li::before{content:"☐"; position:absolute; left:2px; top:2px; color:var(--indigo)}
+.rb-steps{list-style:none; margin:0 0 16px; padding:0; counter-reset:rbstep}
+.rb-step{counter-increment:rbstep; padding:0; overflow:hidden}
+.rb-step > .rb-head{display:flex; align-items:baseline; gap:10px; padding:11px 18px; background:#fbfcfe; border-bottom:1px solid var(--line)}
+.rb-step > .rb-head::before{content:counter(rbstep); font-family:var(--mono); font-size:12.5px; font-weight:700; color:#fff; background:var(--indigo); border-radius:6px; padding:0 8px; flex:none}
+.rb-step > .rb-head h3{margin:0; font-size:15.5px; color:var(--ink)}
+.rb-step > .rb-body{padding:12px 18px 8px}
+.rb-do > .k{color:var(--indigo)}
+.rb-expect > .k{color:#047857}
+.rb-fail > .k{color:var(--rose)}
+.rb-rollback{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.rb-rollback h3,.rb-rollback h4{margin:0 0 8px; font-size:15px; color:var(--ink)}
+
+/* ---------- 排障页：症状索引表 → 逐个症状（现象 / 原因 / 检查命令 / 处置）---------- */
+.ts-index{margin:0 0 20px}                        /* 容器：内放 table.tbl，首列放指向 #症状 id 的页内锚点 */
+.ts-index .tbl{margin-bottom:0}
+.ts-index .tbl td:first-child{white-space:nowrap}
+.ts-symptom{scroll-margin-top:16px; border-left:4px solid var(--rose)}
+.ts-symptom > h3{margin:0 0 10px; font-size:16px; color:var(--ink)}
+.ts-phenom > .k{color:var(--rose)}
+.ts-cause > .k{color:var(--amber)}
+.ts-check > .k{color:var(--indigo)}
+.ts-fix > .k{color:#047857}
+
+@media print{.sec{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">D1 · 决策</p>
+    <h1>Pod 的包怎么穿过底层网络：套一层封装，还是让底层直接路由</h1>
+    <p class="sub">集群内互通够用，还是要让集群外直接访问 Pod IP？这一页讲两条路各自的代价，以及折中的办法。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+
+    <div class="dec-status">
+      <span class="st is-conditional">视条件</span>
+      <span class="meta">前提：Pod 总得先有一块网卡；结论取决于集群外是否需要直接访问 Pod IP。</span>
+    </div>
+
+    <div class="dec-verdict"><p><b>集群内互通够用，选 overlay（封装）；集群外要直接访问 Pod IP，选 underlay（不封装，让底层网络直接路由 Pod IP）。</b>封装的代价是每个包能带的数据变少；不封装的代价是底层网络得自己知道每个 Pod IP 在哪个节点。</p></div>
+
+    <div class="dec-gap">
+      <div class="kv"><span class="k">缺口</span><div class="v"><p>节点 X 上的 Pod 给节点 Y 上的 Pod 发包，包头里的源和目的都是 Pod IP。节点之间的交换机和路由器（下文叫「底层网络」）默认只知道节点的地址，不知道这个 Pod IP 在哪个节点，没法转发。</p></div></div>
+      <div class="kv"><span class="k">问题</span><div class="v"><p>这个包怎么到达 Y？一条路是在外面再套一层底层网络看得懂的包头，到 Y 再拆掉，这叫封装（overlay）；另一条路是不套，让底层网络直接知道 Pod IP 在哪个节点，这叫 underlay。</p></div></div>
+    </div>
+
+    <div class="dec-criteria">
+      <h3>两条路的区别：底层网络读到的是谁的地址</h3>
+      <figure class="fig">
+        <div class="figbox">
+<svg viewBox="0 0 900 370" role="img" aria-label="两条路的对比。上面一行是 overlay：节点 X 给 Pod 的包套上外层，底层网络只读外层的地址，节点 Y 拆掉外层。下面一行是 underlay：不套外层，底层网络直接读 Pod IP。" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs>
+
+<rect x="10" y="10" width="880" height="170" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.5"/>
+<text x="28" y="36" font-size="14" font-weight="700" fill="#4f46e5">overlay（封装）：套一层外层包</text>
+<rect x="28" y="50" width="170" height="90" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="113" y="72" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">节点 X</text>
+<text x="113" y="92" font-size="12" text-anchor="middle" fill="#64748b">Pod 发出的包</text>
+<rect x="43" y="102" width="140" height="26" rx="5" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+<text x="113" y="120" font-size="12" text-anchor="middle" fill="#334155">Pod IP → Pod IP</text>
+<line x1="198" y1="100" x2="308" y2="100" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<text x="253" y="90" font-size="12" font-weight="700" text-anchor="middle" fill="#4f46e5">套上外层</text>
+<rect x="310" y="50" width="280" height="90" rx="10" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<text x="450" y="67" font-size="12" text-anchor="middle" fill="#64748b">底层网络上的包</text>
+<rect x="326" y="74" width="248" height="58" rx="7" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.5"/>
+<text x="450" y="91" font-size="12" font-weight="700" text-anchor="middle" fill="#4f46e5">外层：底层认识的地址（如节点 IP）</text>
+<rect x="342" y="98" width="216" height="26" rx="5" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+<text x="450" y="116" font-size="12" text-anchor="middle" fill="#64748b">内层：Pod IP → Pod IP</text>
+<line x1="590" y1="100" x2="698" y2="100" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<text x="644" y="90" font-size="12" font-weight="700" text-anchor="middle" fill="#4f46e5">拆掉外层</text>
+<rect x="700" y="50" width="170" height="90" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="785" y="72" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">节点 Y</text>
+<text x="785" y="92" font-size="12" text-anchor="middle" fill="#64748b">交给 Pod 的包</text>
+<rect x="715" y="102" width="140" height="26" rx="5" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+<text x="785" y="120" font-size="12" text-anchor="middle" fill="#334155">Pod IP → Pod IP</text>
+<text x="450" y="166" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">底层网络只读外层的地址，不用知道 Pod IP</text>
+
+<rect x="10" y="195" width="880" height="170" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/>
+<text x="28" y="221" font-size="14" font-weight="700" fill="#0d9488">underlay（不封装）：包原样发出</text>
+<rect x="28" y="235" width="170" height="90" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="113" y="257" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">节点 X</text>
+<text x="113" y="277" font-size="12" text-anchor="middle" fill="#64748b">Pod 发出的包</text>
+<rect x="43" y="287" width="140" height="26" rx="5" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+<text x="113" y="305" font-size="12" text-anchor="middle" fill="#334155">Pod IP → Pod IP</text>
+<line x1="198" y1="285" x2="308" y2="285" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<text x="253" y="275" font-size="12" font-weight="700" text-anchor="middle" fill="#0d9488">不套外层</text>
+<rect x="310" y="235" width="280" height="90" rx="10" fill="#ffffff" stroke="#0d9488" stroke-width="2"/>
+<text x="450" y="252" font-size="12" text-anchor="middle" fill="#64748b">底层网络上的包</text>
+<rect x="342" y="266" width="216" height="40" rx="7" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.5"/>
+<text x="450" y="291" font-size="12" font-weight="700" text-anchor="middle" fill="#0d9488">Pod IP → Pod IP</text>
+<line x1="590" y1="285" x2="698" y2="285" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<text x="644" y="275" font-size="12" font-weight="700" text-anchor="middle" fill="#0d9488">原样送达</text>
+<rect x="700" y="235" width="170" height="90" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="785" y="257" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">节点 Y</text>
+<text x="785" y="277" font-size="12" text-anchor="middle" fill="#64748b">交给 Pod 的包</text>
+<rect x="715" y="287" width="140" height="26" rx="5" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+<text x="785" y="305" font-size="12" text-anchor="middle" fill="#334155">Pod IP → Pod IP</text>
+<text x="450" y="351" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">底层网络直接读 Pod IP，得自己知道它在哪个节点</text>
+</svg>
+        </div>
+        <figcaption><b>读法：</b>箭头是包前进的方向，从节点 X 到节点 Y。看每一行正中间那一格，它是包走在底层网络上时的样子：上一行包外面多套了一层，底层网络读到的是外层的地址；下一行没有外层，读到的就是 Pod IP。</figcaption>
+      </figure>
+      <div class="kv"><span class="k">判据</span><div class="v"><p>所以选哪条，看集群外要不要直接访问 Pod IP：不要，封装够用，底层网络只要能在节点之间传 IP/UDP；要，就得让底层网络能路由到 Pod IP。</p></div></div>
+    </div>
+
+    <div class="dec-alt">
+      <table class="tbl nowrap-1">
+        <thead><tr><th>备选</th><th>适用于</th><th>代价</th></tr></thead>
+        <tbody>
+          <tr><td>overlay（封装）</td><td><span class="fit">集群内互通够用；对底层网络依赖最少，节点间 IP/UDP 能通即可。Cilium 未配置时默认用它</span></td><td>每个包能带的数据变少；Pod IP 在集群外一般不可路由</td></tr>
+          <tr><td>underlay（不封装）</td><td><span class="fit">Pod IP 要被集群外直接访问；追求性能与简单（Calico 一般建议这样做）</span></td><td>底层网络要自己知道每个 Pod IP 在哪个节点；具体做法本页不展开</td></tr>
+          <tr><td>cross-subnet（折中，Calico）</td><td><span class="fit">同一子网内的流量多，跨子网的少</span></td><td>同子网内不封装；跨子网的包仍要封装，仍有 overlay 的 MTU 代价</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="dec-cost">
+      <h3>选封装，要付的代价</h3>
+      <div class="kv"><span class="k">MTU</span><div class="v"><p>MTU 是一个包最多能带的字节数。下面取网络 MTU 为 1500，与 Calico 的 MTU 表一致。封装在外面多套一层头，这层头的字节从同一个 1500 里扣掉，内层 Pod 的包能用的就少了。Cilium 的 VXLAN 每包多 50 字节，所以内层最多 1500 − 50 = 1450。Calico 的 MTU 表给出同样的数：IPv4 VXLAN 为 1450，IP-in-IP 为 1480。Calico 建议：不用 WireGuard、且 pod network 任何位置用了 IPv4 VXLAN 时，把物理网络 MTU 减 50 作为 Pod 网络的 MTU。</p></div></div>
+      <div class="kv"><span class="k">端口</span><div class="v"><p>底层网络与防火墙要放行封装包用的 UDP 端口。Cilium 的 VXLAN 默认 8472/UDP，Geneve 是 6081/UDP。</p></div></div>
+      <div class="kv"><span class="k">Pod IP</span><div class="v"><p>封装之后，集群外的路由器看不到 Pod 段。Calico 文档称，overlay 下 Pod IP 在集群外一般不可路由；只有少数负载需要不经 Service 或 Ingress 直接可达，这时可路由的 Pod IP 在运维上可能比 host network 更简单。</p></div></div>
+      <div class="kv"><span class="k">组播</span><div class="v"><p>Cilium 的组播是 beta 功能，要求配置为 vxlan 模式，也就是封装。</p></div></div>
+    </div>
+
+    <div class="dec-cost">
+      <h3>选不封装与折中，要付的代价</h3>
+      <div class="kv"><span class="k">不封装</span><div class="v"><p>包离开 workload 时就是上线的包，没有额外的头，Calico 说这样性能最高、网络最简单。代价在底层：它得自己知道 Pod IP。节点所在的同一个二层网段里，Calico 的 localSubnetL2Reachability 功能（默认关闭）只对不封装的 IP 池应答，封装的池永不在这个二层段通告。</p></div></div>
+      <div class="kv"><span class="k">折中</span><div class="v"><p>Calico 的 cross-subnet 模式：同子网内的包不封装，性能同不用 overlay；只有跨子网的包才封装，付封装的代价。</p></div></div>
+    </div>
+
+    <div class="dec-evidence">
+      <div class="kv"><span class="k">证据与口径</span><div class="v"><p>依据与残余不确定性见页脚「来源与口径」。</p></div></div>
+    </div>
+
+    <div class="dec-revisit">
+      <h3>何时重审</h3>
+      <ul>
+        <li>出现要求集群外直接访问 Pod IP 的需求。</li>
+        <li>要在集群里跑组播，而 Cilium 组播仍是 beta 功能。</li>
+        <li>物理网络 MTU 变了，或 pod network 换了封装方式（如 WireGuard）。</li>
+        <li>底层网络或防火墙不放行封装包（VXLAN 8472/UDP，Geneve 6081/UDP）。</li>
+      </ul>
+    </div>
+
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>依据取自 Cilium 1.20.5 文档的 routing、tuning、multicast 页，以及 cmdref 中 cilium-agent 的 --mtu 说明；Calico 3.33 (latest) 文档的 determine-best-networking、vxlan-ipip、local-subnet-l2-reachability、mtu 页。取用日期 2026-11-29，版本取各页标题所示。</li>
+        <li>「外层用底层认识的地址（如节点 IP）」中，节点 IP 在 Calico 原文里是举例。「不封装就得由底层网络自己知道 Pod IP 在哪个节点」是本页由封装的定义反推的结论，具体做法本页未研究。</li>
+        <li>Cilium 文档未说明：同一节点上的 Pod 之间的流量是否经过物理网卡，本页不下结论。</li>
+        <li>Cilium 文档说明会自动探测底层设备的 MTU，但未说明探测结果是否已扣除封装开销；本页不据此推断。</li>
+        <li>Cilium 的 50 字节开销只给了 VXLAN，未区分 IPv4 与 IPv6；Calico 的 MTU 表里 IPv6 VXLAN 为 1430，本页不把 50 字节外推到 IPv6。</li>
+        <li>设备直通（如 SR-IOV）与 overlay 的关系本页未研究。仅探测过两个猜测的文档地址，均返回 HTTP 404，这不说明 Cilium 是否支持 SR-IOV，本页不作结论。</li>
+        <li>组播：Cilium 组播页 Limitations 称「The operation」须在每个使用组播的 CiliumNode 上做，但文档中「该操作」所指未明确，本页只写到这一层。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
+</main>
+</body>
+</html>

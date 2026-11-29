@@ -1,0 +1,142 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">D1 · 决策</p>
+    <h1>Pod 的包怎么穿过底层网络：套一层封装，还是让底层直接路由</h1>
+    <p class="sub">集群内互通够用，还是要让集群外直接访问 Pod IP？这一页讲两条路各自的代价，以及折中的办法。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+
+    <div class="dec-status">
+      <span class="st is-conditional">视条件</span>
+      <span class="meta">前提：Pod 总得先有一块网卡；结论取决于集群外是否需要直接访问 Pod IP。</span>
+    </div>
+
+    <div class="dec-verdict"><p><b>集群内互通够用，选 overlay（封装）；集群外要直接访问 Pod IP，选 underlay（不封装，让底层网络直接路由 Pod IP）。</b>封装的代价是每个包能带的数据变少；不封装的代价是底层网络得自己知道每个 Pod IP 在哪个节点。</p></div>
+
+    <div class="dec-gap">
+      <div class="kv"><span class="k">缺口</span><div class="v"><p>节点 X 上的 Pod 给节点 Y 上的 Pod 发包，包头里的源和目的都是 Pod IP。节点之间的交换机和路由器（下文叫「底层网络」）默认只知道节点的地址，不知道这个 Pod IP 在哪个节点，没法转发。</p></div></div>
+      <div class="kv"><span class="k">问题</span><div class="v"><p>这个包怎么到达 Y？一条路是在外面再套一层底层网络看得懂的包头，到 Y 再拆掉，这叫封装（overlay）；另一条路是不套，让底层网络直接知道 Pod IP 在哪个节点，这叫 underlay。</p></div></div>
+    </div>
+
+    <div class="dec-criteria">
+      <h3>两条路的区别：底层网络读到的是谁的地址</h3>
+      <figure class="fig">
+        <div class="figbox">
+<svg viewBox="0 0 900 370" role="img" aria-label="两条路的对比。上面一行是 overlay：节点 X 给 Pod 的包套上外层，底层网络只读外层的地址，节点 Y 拆掉外层。下面一行是 underlay：不套外层，底层网络直接读 Pod IP。" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs>
+
+<rect x="10" y="10" width="880" height="170" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.5"/>
+<text x="28" y="36" font-size="14" font-weight="700" fill="#4f46e5">overlay（封装）：套一层外层包</text>
+<rect x="28" y="50" width="170" height="90" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="113" y="72" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">节点 X</text>
+<text x="113" y="92" font-size="12" text-anchor="middle" fill="#64748b">Pod 发出的包</text>
+<rect x="43" y="102" width="140" height="26" rx="5" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+<text x="113" y="120" font-size="12" text-anchor="middle" fill="#334155">Pod IP → Pod IP</text>
+<line x1="198" y1="100" x2="308" y2="100" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<text x="253" y="90" font-size="12" font-weight="700" text-anchor="middle" fill="#4f46e5">套上外层</text>
+<rect x="310" y="50" width="280" height="90" rx="10" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+<text x="450" y="67" font-size="12" text-anchor="middle" fill="#64748b">底层网络上的包</text>
+<rect x="326" y="74" width="248" height="58" rx="7" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.5"/>
+<text x="450" y="91" font-size="12" font-weight="700" text-anchor="middle" fill="#4f46e5">外层：底层认识的地址（如节点 IP）</text>
+<rect x="342" y="98" width="216" height="26" rx="5" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+<text x="450" y="116" font-size="12" text-anchor="middle" fill="#64748b">内层：Pod IP → Pod IP</text>
+<line x1="590" y1="100" x2="698" y2="100" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<text x="644" y="90" font-size="12" font-weight="700" text-anchor="middle" fill="#4f46e5">拆掉外层</text>
+<rect x="700" y="50" width="170" height="90" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="785" y="72" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">节点 Y</text>
+<text x="785" y="92" font-size="12" text-anchor="middle" fill="#64748b">交给 Pod 的包</text>
+<rect x="715" y="102" width="140" height="26" rx="5" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+<text x="785" y="120" font-size="12" text-anchor="middle" fill="#334155">Pod IP → Pod IP</text>
+<text x="450" y="166" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">底层网络只读外层的地址，不用知道 Pod IP</text>
+
+<rect x="10" y="195" width="880" height="170" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/>
+<text x="28" y="221" font-size="14" font-weight="700" fill="#0d9488">underlay（不封装）：包原样发出</text>
+<rect x="28" y="235" width="170" height="90" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="113" y="257" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">节点 X</text>
+<text x="113" y="277" font-size="12" text-anchor="middle" fill="#64748b">Pod 发出的包</text>
+<rect x="43" y="287" width="140" height="26" rx="5" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+<text x="113" y="305" font-size="12" text-anchor="middle" fill="#334155">Pod IP → Pod IP</text>
+<line x1="198" y1="285" x2="308" y2="285" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<text x="253" y="275" font-size="12" font-weight="700" text-anchor="middle" fill="#0d9488">不套外层</text>
+<rect x="310" y="235" width="280" height="90" rx="10" fill="#ffffff" stroke="#0d9488" stroke-width="2"/>
+<text x="450" y="252" font-size="12" text-anchor="middle" fill="#64748b">底层网络上的包</text>
+<rect x="342" y="266" width="216" height="40" rx="7" fill="#ccfbf1" stroke="#0d9488" stroke-width="1.5"/>
+<text x="450" y="291" font-size="12" font-weight="700" text-anchor="middle" fill="#0d9488">Pod IP → Pod IP</text>
+<line x1="590" y1="285" x2="698" y2="285" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<text x="644" y="275" font-size="12" font-weight="700" text-anchor="middle" fill="#0d9488">原样送达</text>
+<rect x="700" y="235" width="170" height="90" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="785" y="257" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">节点 Y</text>
+<text x="785" y="277" font-size="12" text-anchor="middle" fill="#64748b">交给 Pod 的包</text>
+<rect x="715" y="287" width="140" height="26" rx="5" fill="#f1f5f9" stroke="#475569" stroke-width="1.2"/>
+<text x="785" y="305" font-size="12" text-anchor="middle" fill="#334155">Pod IP → Pod IP</text>
+<text x="450" y="351" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">底层网络直接读 Pod IP，得自己知道它在哪个节点</text>
+</svg>
+        </div>
+        <figcaption><b>读法：</b>箭头是包前进的方向，从节点 X 到节点 Y。看每一行正中间那一格，它是包走在底层网络上时的样子：上一行包外面多套了一层，底层网络读到的是外层的地址；下一行没有外层，读到的就是 Pod IP。</figcaption>
+      </figure>
+      <div class="kv"><span class="k">判据</span><div class="v"><p>所以选哪条，看集群外要不要直接访问 Pod IP：不要，封装够用，底层网络只要能在节点之间传 IP/UDP；要，就得让底层网络能路由到 Pod IP。</p></div></div>
+    </div>
+
+    <div class="dec-alt">
+      <table class="tbl nowrap-1">
+        <thead><tr><th>备选</th><th>适用于</th><th>代价</th></tr></thead>
+        <tbody>
+          <tr><td>overlay（封装）</td><td><span class="fit">集群内互通够用；对底层网络依赖最少，节点间 IP/UDP 能通即可。Cilium 未配置时默认用它</span></td><td>每个包能带的数据变少；Pod IP 在集群外一般不可路由</td></tr>
+          <tr><td>underlay（不封装）</td><td><span class="fit">Pod IP 要被集群外直接访问；追求性能与简单（Calico 一般建议这样做）</span></td><td>底层网络要自己知道每个 Pod IP 在哪个节点；具体做法本页不展开</td></tr>
+          <tr><td>cross-subnet（折中，Calico）</td><td><span class="fit">同一子网内的流量多，跨子网的少</span></td><td>同子网内不封装；跨子网的包仍要封装，仍有 overlay 的 MTU 代价</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="dec-cost">
+      <h3>选封装，要付的代价</h3>
+      <div class="kv"><span class="k">MTU</span><div class="v"><p>MTU 是一个包最多能带的字节数。下面取网络 MTU 为 1500，与 Calico 的 MTU 表一致。封装在外面多套一层头，这层头的字节从同一个 1500 里扣掉，内层 Pod 的包能用的就少了。Cilium 的 VXLAN 每包多 50 字节，所以内层最多 1500 − 50 = 1450。Calico 的 MTU 表给出同样的数：IPv4 VXLAN 为 1450，IP-in-IP 为 1480。Calico 建议：不用 WireGuard、且 pod network 任何位置用了 IPv4 VXLAN 时，把物理网络 MTU 减 50 作为 Pod 网络的 MTU。</p></div></div>
+      <div class="kv"><span class="k">端口</span><div class="v"><p>底层网络与防火墙要放行封装包用的 UDP 端口。Cilium 的 VXLAN 默认 8472/UDP，Geneve 是 6081/UDP。</p></div></div>
+      <div class="kv"><span class="k">Pod IP</span><div class="v"><p>封装之后，集群外的路由器看不到 Pod 段。Calico 文档称，overlay 下 Pod IP 在集群外一般不可路由；只有少数负载需要不经 Service 或 Ingress 直接可达，这时可路由的 Pod IP 在运维上可能比 host network 更简单。</p></div></div>
+      <div class="kv"><span class="k">组播</span><div class="v"><p>Cilium 的组播是 beta 功能，要求配置为 vxlan 模式，也就是封装。</p></div></div>
+    </div>
+
+    <div class="dec-cost">
+      <h3>选不封装与折中，要付的代价</h3>
+      <div class="kv"><span class="k">不封装</span><div class="v"><p>包离开 workload 时就是上线的包，没有额外的头，Calico 说这样性能最高、网络最简单。代价在底层：它得自己知道 Pod IP。节点所在的同一个二层网段里，Calico 的 localSubnetL2Reachability 功能（默认关闭）只对不封装的 IP 池应答，封装的池永不在这个二层段通告。</p></div></div>
+      <div class="kv"><span class="k">折中</span><div class="v"><p>Calico 的 cross-subnet 模式：同子网内的包不封装，性能同不用 overlay；只有跨子网的包才封装，付封装的代价。</p></div></div>
+    </div>
+
+    <div class="dec-evidence">
+      <div class="kv"><span class="k">证据与口径</span><div class="v"><p>依据与残余不确定性见页脚「来源与口径」。</p></div></div>
+    </div>
+
+    <div class="dec-revisit">
+      <h3>何时重审</h3>
+      <ul>
+        <li>出现要求集群外直接访问 Pod IP 的需求。</li>
+        <li>要在集群里跑组播，而 Cilium 组播仍是 beta 功能。</li>
+        <li>物理网络 MTU 变了，或 pod network 换了封装方式（如 WireGuard）。</li>
+        <li>底层网络或防火墙不放行封装包（VXLAN 8472/UDP，Geneve 6081/UDP）。</li>
+      </ul>
+    </div>
+
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>依据取自 Cilium 1.20.5 文档的 routing、tuning、multicast 页，以及 cmdref 中 cilium-agent 的 --mtu 说明；Calico 3.33 (latest) 文档的 determine-best-networking、vxlan-ipip、local-subnet-l2-reachability、mtu 页。取用日期 2026-11-29，版本取各页标题所示。</li>
+        <li>「外层用底层认识的地址（如节点 IP）」中，节点 IP 在 Calico 原文里是举例。「不封装就得由底层网络自己知道 Pod IP 在哪个节点」是本页由封装的定义反推的结论，具体做法本页未研究。</li>
+        <li>Cilium 文档未说明：同一节点上的 Pod 之间的流量是否经过物理网卡，本页不下结论。</li>
+        <li>Cilium 文档说明会自动探测底层设备的 MTU，但未说明探测结果是否已扣除封装开销；本页不据此推断。</li>
+        <li>Cilium 的 50 字节开销只给了 VXLAN，未区分 IPv4 与 IPv6；Calico 的 MTU 表里 IPv6 VXLAN 为 1430，本页不把 50 字节外推到 IPv6。</li>
+        <li>设备直通（如 SR-IOV）与 overlay 的关系本页未研究。仅探测过两个猜测的文档地址，均返回 HTTP 404，这不说明 Cilium 是否支持 SR-IOV，本页不作结论。</li>
+        <li>组播：Cilium 组播页 Limitations 称「The operation」须在每个使用组播的 CiliumNode 上做，但文档中「该操作」所指未明确，本页只写到这一层。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
