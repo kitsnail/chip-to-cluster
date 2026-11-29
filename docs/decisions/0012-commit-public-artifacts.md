@@ -1,6 +1,6 @@
 # 0012 构建产物 public/ 入库，Cloudflare 只部署、不再构建，CI 校验一致
 
-- 状态：Accepted
+- 状态：Superseded in part by 0013
 - 日期：2026-11-29
 - 决策人：kitsnail
 
