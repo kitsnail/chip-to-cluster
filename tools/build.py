@@ -165,6 +165,85 @@ def check_links(pages, body_of):
     return problems
 
 
+def _supported_pages(text):
+    """研究总结头部「- 支撑页面：」行列出的页名。「暂无」开头或无此行时返回空集合。
+
+    括号说明（全角或半角）先剥掉，不参与拆分；项之间以「、」「，」「,」分隔，去掉反引号与空白。
+    """
+    for line in text.splitlines():
+        if not line.startswith('- 支撑页面：'):
+            continue
+        value = line[len('- 支撑页面：'):].strip()
+        if value.startswith('暂无'):
+            return set()
+        value = re.split(r'[（(]', value, maxsplit=1)[0]
+        return {p.strip().strip('`').strip() for p in re.split(r'[、，,]', value)} - {''}
+    return set()
+
+
+def _split_cells(line):
+    """拆 Markdown 表格行；单元格内的转义竖线 \\| 不是列分隔符，拆完还原成 |。"""
+    inner = line.strip().strip('|').replace('\\|', '\x00')
+    return [c.strip().replace('\x00', '|') for c in inner.split('|')]
+
+
+def _pending_rows(text):
+    """表头含「核对」列的 Markdown 表：返回 [(行号, 核对列单元格)]，只看该列；没有核对列的表不计。"""
+    rows, lines = [], text.splitlines()
+    i = 0
+    while i < len(lines):
+        if not lines[i].lstrip().startswith('|'):
+            i += 1
+            continue
+        header = _split_cells(lines[i])
+        col = header.index('核对') if '核对' in header else None
+        i += 1
+        if col is None:
+            continue
+        # 跳过分隔行，取随后连续的表格行
+        while i < len(lines) and lines[i].lstrip().startswith('|'):
+            cells = _split_cells(lines[i])
+            if not all(re.fullmatch(r':?-+:?', c) for c in cells if c):
+                if col < len(cells):
+                    rows.append((i + 1, cells[col]))
+            i += 1
+    return rows
+
+
+def check_research(pages, research_docs):
+    """检查叶页的研究总结，返回问题列表；空列表表示通过（ADR-0010，#41）。
+
+    规则：每个 role == 'leaf' 的页面，必须被某份研究总结的「支撑页面」行列出；
+    被它引用的研究总结，若「核对」列仍含「待核」，则对该叶报错并指出文件与页名。
+    干、根、辅助页不适用。research_docs 为 {文件名: 文本}，文件名只用于报错提示。
+    """
+    supported = {name: _supported_pages(text) for name, text in research_docs.items()}
+    pending = {}
+    for fname, text in research_docs.items():
+        bad = [ln for ln, cell in _pending_rows(text) if '待核' in cell]
+        if bad:
+            pending[fname] = bad
+    problems = []
+    for name, pg in pages.items():
+        if pg.role != 'leaf':
+            continue
+        docs = [f for f, pages_ in supported.items() if name in pages_]
+        if not docs:
+            problems.append(f'{name}: 叶页没有研究总结（docs/research 里无「支撑页面」行列出它）')
+            continue
+        for f in docs:
+            if f in pending:
+                lines = '、'.join(str(n) for n in pending[f])
+                problems.append(f'{name}: 研究总结 {f} 的「核对」列仍有「待核」（第 {lines} 行）')
+    return problems
+
+
+def load_research_docs(research_dir):
+    """读取 docs/research/*.md，排除 template.md（其「支撑页面」是占位，正文「待核」为说明文字）。"""
+    return {p.name: read(p) for p in sorted(pathlib.Path(research_dir).glob('*.md'))
+            if p.name != 'template.md'}
+
+
 TREE_PLACEHOLDER = '<!--@tree-->'
 
 
@@ -451,6 +530,7 @@ def main(argv):
     problems = check_tree(PAGES, BRANCHES, lambda n: read(SRC / f'{n}.body.html'))
     problems += check_links(PAGES, lambda n: read(SRC / f'{n}.body.html'))
     problems += check_descriptions(PAGES)
+    problems += check_research(PAGES, load_research_docs(ROOT / 'docs' / 'research'))
     if problems:
         sys.exit('页面树不合规：\n  ' + '\n  '.join(problems))
     outdir.mkdir(parents=True, exist_ok=True)
