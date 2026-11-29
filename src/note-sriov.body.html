@@ -55,6 +55,72 @@
         <tr><td>SR-IOV</td><td>网卡硬件自己把一个设备变成多个设备</td><td>每个新设备都是独立的 PCIe 设备，各交给一个 Pod</td></tr>
       </tbody>
     </table>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 320" role="img" aria-label="同一块网卡用 macvlan、host-device、SR-IOV 三种方式交给两个 Pod：macvlan 是共用一个设备派生出的接口，host-device 整个设备只能给一个 Pod，SR-IOV 由硬件分出各自独立的设备" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ab45309" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#b45309"/></marker><marker id="a475569" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker><marker id="a0d9488" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#0d9488"/></marker></defs>
+<text x="10" y="20" font-size="13" font-weight="700" fill="#64748b">示意：同一块网卡，三种交给 Pod 的方式（以两个 Pod 为例）</text>
+<text x="10" y="54" font-size="15" font-weight="700" fill="#b45309">macvlan</text>
+<text x="10" y="73" font-size="12" fill="#64748b">在物理口上派生出虚拟接口</text>
+<rect x="60" y="86" width="180" height="44" rx="9" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="150.0" y="113.0" font-size="13" font-weight="700" text-anchor="middle" fill="#b45309">物理网卡</text>
+<path d="M80 132 V168" stroke="#b45309" stroke-width="2.2" marker-end="url(#ab45309)" fill="none"/>
+<rect x="20" y="170" width="120" height="44" rx="9" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="80.0" y="189" font-size="13" font-weight="700" text-anchor="middle" fill="#b45309">虚拟接口 1</text>
+<text x="80.0" y="206" font-size="11.5" text-anchor="middle" fill="#475569">自己的 MAC</text>
+<path d="M80 216 V240" stroke="#b45309" stroke-width="2.2" marker-end="url(#ab45309)" fill="none"/>
+<rect x="20" y="242" width="120" height="36" rx="9" fill="#ffffff" stroke="#b45309" stroke-width="1.8"/>
+<text x="80.0" y="265.0" font-size="13" font-weight="700" text-anchor="middle" fill="#b45309">Pod A</text>
+<path d="M220 132 V168" stroke="#b45309" stroke-width="2.2" marker-end="url(#ab45309)" fill="none"/>
+<rect x="160" y="170" width="120" height="44" rx="9" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="220.0" y="189" font-size="13" font-weight="700" text-anchor="middle" fill="#b45309">虚拟接口 2</text>
+<text x="220.0" y="206" font-size="11.5" text-anchor="middle" fill="#475569">自己的 MAC</text>
+<path d="M220 216 V240" stroke="#b45309" stroke-width="2.2" marker-end="url(#ab45309)" fill="none"/>
+<rect x="160" y="242" width="120" height="36" rx="9" fill="#ffffff" stroke="#b45309" stroke-width="1.8"/>
+<text x="220.0" y="265.0" font-size="13" font-weight="700" text-anchor="middle" fill="#b45309">Pod B</text>
+<line x1="10" y1="292" x2="280" y2="292" stroke="#b45309" stroke-opacity=".35"/>
+<text x="10" y="311" font-size="13" font-weight="700" fill="#b45309">Pod 们共用同一个物理设备</text>
+<text x="320" y="54" font-size="15" font-weight="700" fill="#475569">host-device</text>
+<text x="320" y="73" font-size="12" fill="#64748b">把整个设备移进容器</text>
+<rect x="370" y="86" width="180" height="44" rx="9" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="460.0" y="113.0" font-size="13" font-weight="700" text-anchor="middle" fill="#475569">物理网卡</text>
+<path d="M390 132 V168" stroke="#475569" stroke-width="2.2" marker-end="url(#a475569)" fill="none"/>
+<rect x="330" y="170" width="120" height="44" rx="9" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="390.0" y="189" font-size="13" font-weight="700" text-anchor="middle" fill="#475569">整个设备</text>
+<text x="390.0" y="206" font-size="11.5" text-anchor="middle" fill="#475569">在 Pod A 里</text>
+<path d="M390 216 V240" stroke="#475569" stroke-width="2.2" marker-end="url(#a475569)" fill="none"/>
+<rect x="330" y="242" width="120" height="36" rx="9" fill="#ffffff" stroke="#475569" stroke-width="1.8"/>
+<text x="390.0" y="265.0" font-size="13" font-weight="700" text-anchor="middle" fill="#475569">Pod A</text>
+<rect x="470" y="170" width="120" height="44" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5 4"/>
+<text x="530.0" y="197.0" font-size="13" font-weight="700" text-anchor="middle" fill="#94a3b8">没有设备可给</text>
+<rect x="470" y="242" width="120" height="36" rx="9" fill="#ffffff" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5 4"/>
+<text x="530.0" y="265.0" font-size="13" font-weight="700" text-anchor="middle" fill="#94a3b8">Pod B</text>
+<line x1="320" y1="292" x2="590" y2="292" stroke="#475569" stroke-opacity=".35"/>
+<text x="320" y="311" font-size="13" font-weight="700" fill="#475569">一块网卡只够一个 Pod</text>
+<text x="630" y="54" font-size="15" font-weight="700" fill="#0d9488">SR-IOV</text>
+<text x="630" y="73" font-size="12" fill="#64748b">硬件把一个设备变成多个设备</text>
+<rect x="680" y="86" width="180" height="44" rx="9" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="770.0" y="113.0" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">物理网卡</text>
+<path d="M700 132 V168" stroke="#0d9488" stroke-width="2.2" marker-end="url(#a0d9488)" fill="none"/>
+<rect x="640" y="170" width="120" height="44" rx="9" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="700.0" y="189" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">VF 1</text>
+<text x="700.0" y="206" font-size="11.5" text-anchor="middle" fill="#475569">独立的 PCIe 设备</text>
+<path d="M700 216 V240" stroke="#0d9488" stroke-width="2.2" marker-end="url(#a0d9488)" fill="none"/>
+<rect x="640" y="242" width="120" height="36" rx="9" fill="#ffffff" stroke="#0d9488" stroke-width="1.8"/>
+<text x="700.0" y="265.0" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">Pod A</text>
+<path d="M840 132 V168" stroke="#0d9488" stroke-width="2.2" marker-end="url(#a0d9488)" fill="none"/>
+<rect x="780" y="170" width="120" height="44" rx="9" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="840.0" y="189" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">VF 2</text>
+<text x="840.0" y="206" font-size="11.5" text-anchor="middle" fill="#475569">独立的 PCIe 设备</text>
+<path d="M840 216 V240" stroke="#0d9488" stroke-width="2.2" marker-end="url(#a0d9488)" fill="none"/>
+<rect x="780" y="242" width="120" height="36" rx="9" fill="#ffffff" stroke="#0d9488" stroke-width="1.8"/>
+<text x="840.0" y="265.0" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">Pod B</text>
+<line x1="630" y1="292" x2="900" y2="292" stroke="#0d9488" stroke-opacity=".35"/>
+<text x="630" y="311" font-size="13" font-weight="700" fill="#0d9488">每个 Pod 各有一个独立设备</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>每一列从上往下读，箭头表示“交出去”。看每个 Pod 最后拿到的是什么：macvlan 是同一个设备派生的接口，host-device 是整个设备（所以第二个 Pod 分不到），SR-IOV 是硬件分出来、各自独立的设备。</figcaption>
+    </figure>
     <p>前两条路是在“一个设备”这个前提下想办法；SR-IOV 改的是前提本身：让硬件先变成多个设备。下一节看它具体怎么变。</p>
   </div>
 </section>
@@ -286,7 +352,7 @@ spec:
       <ul>
         <li>SR-IOV 的定义、PF 与 VF 的关系、Routing ID、启用方式与 <code>numvfs</code> 校验：Linux 内核文档《PCI Express I/O Virtualization Howto》。IOMMU 隔离与 IOMMU group：内核文档《VFIO》。VF 是轻量 PCIe 功能、其编号用于 IOMMU 查表、管理员经 PF 设置 VF 数量与每个 VF 的 MAC 和 VLAN：Dong 等人 2008 年的论文《SR-IOV Networking in Xen》，那是 Xen 场景下的早期设计，用于说明机制，不代表今天各网卡的具体实现。</li>
         <li>E-Switch 的两种模式与 representor：内核文档《Devlink E-Switch Attribute》。macvlan 与 host-device 的行为：cni.dev 上两个插件的说明页。设备插件的登记、资源名格式、整数不可超分、不可在容器间共享：Kubernetes 官方《Device Plugins》。SR-IOV CNI 不创建 VF、VF 作为独立接口交给容器：sriov-cni 的 README。device plugin 通告 VF 与 PF、虚拟化环境的限制与 host-device 的推荐：sriov-network-device-plugin 的 README。节选的策略、SriovNetwork、Pod 与 <code>ibv_devices</code> 验证：NVIDIA Network Operator 的“Deploy SR-IOV Network with RDMA”快速入门，配置里的数值是该文档的示例，不是推荐值；三份对象之间“名字必须一致”，是对这份示例里名字对应关系的归纳，不是该文档的原话，示例里 Pod 申请的资源名带 <code>nvidia.com/</code> 前缀，策略里没有写，前缀怎么来的以所用版本的文档为准。</li>
-        <li>设备直接访问带来更低延迟与更高带宽、高性能计算的网络适配器受益：取自内核 VFIO 文档的原话，该文档讲的是虚拟机与用户态驱动的场景。以上官方文档都没有给出 macvlan、host-device、SR-IOV 三者在同一口径下的性能对比数字，所以本页只讲机制，不比较快慢，也不给 VF 数量上限的具体值。“8 个 Pod”是为让问题具体而设的示例假设。</li>
+        <li>设备直接访问带来更低延迟与更高带宽、高性能计算的网络适配器受益：取自内核 VFIO 文档的原话，该文档讲的是虚拟机与用户态驱动的场景。以上官方文档都没有给出 macvlan、host-device、SR-IOV 三者在同一口径下的性能对比数字，所以本页只讲机制，不比较快慢，也不给 VF 数量上限的具体值。“8 个 Pod”是为让问题具体而设的示例假设。三种分法的对比图只是把上表三行的内容摆成图，图里的两个 Pod 是示意，不对应任何真实部署。</li>
       </ul>
     </footer>
   </div>
