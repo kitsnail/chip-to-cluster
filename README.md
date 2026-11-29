@@ -53,6 +53,11 @@ HTML 与 CSS 里的 URL 不得指向站外或可执行地址。违反即构建�
 具体写法与已知边界以 `tools/test_build.py` 为准（`npm test`，CI 里也会跑）。
 改守卫先改测试，不要绕过它。
 
+**站点图标与安全响应头**：每页 `<head>` 带一个内联 SVG 的 `data:` 图标（靛蓝方块加白点），
+浏览器不再请求会 404 的 `/favicon.ico`。`src/_headers` 原样复制到产物根目录，给所有路径加
+`nosniff`、`Referrer-Policy`、`X-Frame-Options: DENY` 与 CSP（CSS 内联、图标是 data URI，故允许 `style-src 'unsafe-inline'`、`img-src data:`）。
+依据：Cloudflare 官方「Headers」文档（`_headers` 须在 assets 目录、每条规则一行路径加缩进的头、最多 100 条规则、每行 2,000 字符）。
+
 ## 许可
 
 内容与构建脚本统一采用 [CC BY 4.0](LICENSE)：可自由转载、改编，须署名 kitsnail 并注明所作修改。

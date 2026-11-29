@@ -18,6 +18,7 @@ python3 -m http.server -d public 8000   # 本地预览
 
 - `src/<页名>.body.html`：页面正文，**唯一手写的地方**。`src/shared/base.css` 共享样式，
   `src/<页名>.extra.css` 可选。`src/_templates/` 是页型模板，复制后删注释再用。
+- `src/_headers`：Cloudflare 响应头规则（安全头与 CSP），构建时原样复制到产物根目录，不是页面。
 - `tools/build.py`：构建，含页面登记处 `PAGES`/`BRANCHES`、树规则、描述守卫与自包含守卫；站点地址 `SITE_URL`（og:url 用，换域名只改这一处）；`tools/test_build.py` 是守卫的测试，改守卫先改测试。`wrangler.jsonc`：站点行为。
 - `public/`：构建产物，已 gitignore，**不要手改**。
 - `docs/decisions/`：ADR。`docs/research/`：研究总结，页面论断的依据层，不构建、不发布，用法见「研究总结」一节。
