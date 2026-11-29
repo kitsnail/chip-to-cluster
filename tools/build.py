@@ -63,6 +63,8 @@ PAGES = {
                         '底层网络不知道 Pod IP 时，封装（overlay）与让底层直接路由（underlay）各怎么让包过去、各付什么代价、怎么挑'),
     'note-gdr':    Page('GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚', 'leaf', '01-overview', 'accept',
                         '网卡怎么直接读写 GPU 显存，什么情况下会悄悄失效'),
+    'note-pod-network-perf': Page('Pod 网络的性能数字：单位、口径、配置对上，才能并列', 'leaf', '01-overview', 'accept',
+                        '看到一个 Pod 网络性能数字时，怎样看出它测的是什么、能不能和另一个数字并列'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
                         '这一页不存在：链接可能写错，或这一页还没写。'),
 }
