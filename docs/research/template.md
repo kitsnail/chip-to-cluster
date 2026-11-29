@@ -1,6 +1,6 @@
 # 话题名
 
-- 支撑页面：`note-<slug>`（可多个；主线页写页名，如 `01-overview`）
+- 支撑页面：`note-<slug>`（可多个；主线页写页名，如 `01-overview`；页面还没写就写「暂无（slug 预留）」）
 - 最后核对：YYYY-MM-DD
 
 复制本模板为 `docs/research/<slug>.md`，删注释再用。`<slug>` 与支撑页面同名，去掉 `note-` 前缀。
