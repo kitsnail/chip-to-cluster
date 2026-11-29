@@ -18,6 +18,7 @@ import sys
 import html
 import pathlib
 import re
+from collections import namedtuple
 from html.parser import HTMLParser
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -25,16 +26,79 @@ SRC = ROOT / 'src'
 SHARED = SRC / 'shared'
 DEFAULT_OUT = ROOT / 'public'
 
-# 页面表：页名 -> 标题。顺序仅影响默认构建与报错提示的顺序。
+# 页面登记处：页名 -> Page(标题, 角色, 父页, 所挂的枝)。这是页面树的唯一事实来源（ADR-0007）。
+#   角色 root  根：入口页，全站 1 个，无父页。
+#        trunk 干：一个领域的全景页，父页是根。
+#        leaf  叶：独立知识点页，父页是某个干；枝可暂缺（树上标为待挂接）。
+#        aux   辅助页（目录、404）：不入树，无父页。
+# 枝是干页上的锚点，登记在下面的 BRANCHES；叶的「所挂的枝」必须在其父干的 BRANCHES 里。
+# 顺序仅影响默认构建与报错提示的顺序。
+Page = namedtuple('Page', 'title role parent branch')
+
 PAGES = {
-    '00-index':    'chip-to-cluster · 入口',
-    '01-overview': '为什么是这样：缺口链全貌',
-    'notes':       '知识点',
-    'note-sriov':  'SR-IOV：一块物理网卡怎么变成很多块',
-    'note-roce':   '训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选',
-    'note-gdr':    'GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚',
-    '404':         '404 · 页面不存在',
+    '00-index':    Page('chip-to-cluster · 入口', 'root', None, None),
+    '01-overview': Page('为什么是这样：缺口链全貌', 'trunk', '00-index', None),
+    'notes':       Page('知识点', 'aux', None, None),
+    'note-sriov':  Page('SR-IOV：一块物理网卡怎么变成很多块', 'leaf', '01-overview', 'd2'),
+    'note-roce':   Page('训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选', 'leaf', '01-overview', None),
+    'note-gdr':    Page('GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚', 'leaf', '01-overview', 'accept'),
+    '404':         Page('404 · 页面不存在', 'aux', None, None),
 }
+
+# 枝：干页名 -> {锚点 id: 枝名}。锚点 id 必须真实存在于该干页正文里（守卫检查）。
+BRANCHES = {
+    '01-overview': {
+        'd1': 'D1 第一块网卡怎么接',
+        'd2': 'D2 要不要附加网卡，加哪一种',
+        'd3': 'D3 地址从哪来',
+        'd4': 'D4 回包走哪条路，默认路由归谁',
+        'accept': '验收关：全配好了还可能出什么问题',
+    },
+}
+
+ROLES = ('root', 'trunk', 'leaf', 'aux')
+
+
+def check_tree(pages, branches, body_of):
+    """检查页面树的规则，返回问题列表；空列表表示通过。
+
+    body_of(页名) 返回该页正文，用来核对枝的锚点是否真实存在。纯函数，便于测试。
+    """
+    problems = []
+    for name, pg in pages.items():
+        if pg.role not in ROLES:
+            problems.append(f'{name}: 未知角色 {pg.role!r}（可选: {", ".join(ROLES)}）')
+    roots = [n for n, pg in pages.items() if pg.role == 'root']
+    if len(roots) != 1:
+        problems.append(f'树必须有且仅有 1 个根，现有 {len(roots)} 个：{", ".join(roots) or "无"}')
+    for name, pg in pages.items():
+        parent = pages.get(pg.parent) if pg.parent else None
+        if pg.role in ('root', 'aux'):
+            if pg.parent:
+                problems.append(f'{name}: {pg.role} 页不能有父页（现为 {pg.parent}）')
+        elif pg.role == 'trunk':
+            if parent is None or parent.role != 'root':
+                problems.append(f'{name}: 干的父页必须是根（现为 {pg.parent!r}）')
+        elif pg.role == 'leaf':
+            if not pg.parent:
+                problems.append(f'{name}: 叶没有父页，是孤儿；先决定它挂在哪个干')
+            elif parent is None:
+                problems.append(f'{name}: 父页 {pg.parent} 未登记')
+            elif parent.role != 'trunk':
+                problems.append(f'{name}: 叶的父页必须是干（{pg.parent} 是 {parent.role}）')
+            elif pg.branch and pg.branch not in branches.get(pg.parent, {}):
+                problems.append(f'{name}: 枝 {pg.branch!r} 未在 {pg.parent} 的 BRANCHES 里登记')
+    for trunk, bs in branches.items():
+        pg = pages.get(trunk)
+        if pg is None or pg.role != 'trunk':
+            problems.append(f'BRANCHES: {trunk} 不是干页，不能有枝')
+            continue
+        body = body_of(trunk)
+        for bid in bs:
+            if not re.search(r'\sid\s*=\s*["\']?' + re.escape(bid) + r'["\'\s>]', body):
+                problems.append(f'{trunk}: 枝 {bid} 在正文里找不到 id="{bid}" 锚点')
+    return problems
+
 
 # 入口页输出为 index.html。
 # 若照原名输出成 00-index.html，Cloudflare 在 / 找不到 index.html，
@@ -189,7 +253,7 @@ def read(path):
 
 def render(name):
     """合成单个页面的完整 HTML 字节串。"""
-    title = PAGES[name]
+    title = PAGES[name].title
     body = read(SRC / f'{name}.body.html').rstrip('\n')
     css = read(SHARED / 'base.css').rstrip('\n')
     extra_path = SRC / f'{name}.extra.css'
@@ -222,6 +286,9 @@ def main(argv):
             sys.exit(f'未知页面: {n}（可选: {", ".join(PAGES)}）')
         if not (SRC / f'{n}.body.html').exists():
             sys.exit(f'缺少源文件: src/{n}.body.html')
+    problems = check_tree(PAGES, BRANCHES, lambda n: read(SRC / f'{n}.body.html'))
+    if problems:
+        sys.exit('页面树不合规：\n  ' + '\n  '.join(problems))
     outdir.mkdir(parents=True, exist_ok=True)
     for n in names:
         out = render(n)

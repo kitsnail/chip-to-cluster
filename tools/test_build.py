@@ -180,5 +180,95 @@ class RealSources(unittest.TestCase):
                 self.assertEqual(build.render(name), build.render(name))
 
 
+class TreeRules(unittest.TestCase):
+    """页面树的守卫：每页在树上有角色与位置，孤儿与错位构建失败（ADR-0007）。"""
+
+    P = build.Page
+
+    def pages(self, **over):
+        pages = {
+            'idx': self.P('入口', 'root', None, None),
+            'tr': self.P('干', 'trunk', 'idx', None),
+            'lf': self.P('叶', 'leaf', 'tr', 'b1'),
+            'ax': self.P('辅助', 'aux', None, None),
+        }
+        pages.update(over)
+        return pages
+
+    BRANCHES = {'tr': {'b1': '枝一', 'b2': '枝二'}}
+    BODY = {'tr': '<h3 id="b1">x</h3><h3 id="b2">y</h3>'}
+
+    def check(self, pages=None, branches=None, body=None):
+        return build.check_tree(
+            pages if pages is not None else self.pages(),
+            branches if branches is not None else self.BRANCHES,
+            lambda n: (body if body is not None else self.BODY).get(n, ''),
+        )
+
+    def assertProblem(self, problems, *needles):
+        text = '；'.join(problems)
+        self.assertTrue(problems, '应当报错但没有')
+        for n in needles:
+            self.assertIn(n, text)
+
+    def test_valid_tree_passes(self):
+        self.assertEqual(self.check(), [])
+
+    def test_leaf_without_branch_is_allowed(self):
+        # 暂未归枝的叶允许存在（树上标为待挂接），但父干必须有
+        self.assertEqual(self.check(self.pages(lf=self.P('叶', 'leaf', 'tr', None))), [])
+
+    def test_unknown_role(self):
+        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'twig', 'tr', None))), 'lf', 'twig')
+
+    def test_no_root(self):
+        pages = self.pages()
+        del pages['idx']
+        pages['tr'] = self.P('干', 'trunk', None, None)
+        pages['lf'] = self.P('叶', 'leaf', 'tr', None)
+        self.assertProblem(self.check(pages), '根')
+
+    def test_two_roots(self):
+        self.assertProblem(self.check(self.pages(r2=self.P('根二', 'root', None, None))), '根')
+
+    def test_trunk_must_hang_on_root(self):
+        self.assertProblem(self.check(self.pages(tr=self.P('干', 'trunk', 'lf', None))), 'tr', '根')
+
+    def test_trunk_without_parent(self):
+        self.assertProblem(self.check(self.pages(tr=self.P('干', 'trunk', None, None))), 'tr')
+
+    def test_leaf_without_parent_is_orphan(self):
+        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'leaf', None, None))), 'lf', '孤儿')
+
+    def test_leaf_parent_missing(self):
+        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'leaf', 'ghost', None))), 'lf', 'ghost')
+
+    def test_leaf_parent_must_be_trunk(self):
+        # 叶不能挂在叶或根上，层级不跳、不叠
+        self.assertProblem(self.check(self.pages(l2=self.P('叶二', 'leaf', 'lf', None))), 'l2', '干')
+        self.assertProblem(self.check(self.pages(l2=self.P('叶二', 'leaf', 'idx', None))), 'l2', '干')
+
+    def test_aux_must_not_have_parent(self):
+        self.assertProblem(self.check(self.pages(ax=self.P('辅助', 'aux', 'tr', None))), 'ax')
+
+    def test_leaf_branch_must_be_declared(self):
+        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'leaf', 'tr', 'zz'))), 'lf', 'zz')
+
+    def test_branches_of_non_trunk(self):
+        self.assertProblem(self.check(branches={'lf': {'x': 'x'}}), 'lf', '干')
+
+    def test_declared_branch_needs_anchor_in_trunk_body(self):
+        self.assertProblem(self.check(body={'tr': '<h3 id="b1">x</h3>'}), 'tr', 'b2')
+
+    def test_anchor_must_be_real_id_attribute(self):
+        # 正文里只是提到 id="b2" 的文字（如 code 内）不算锚点：这里用相近但不同的写法
+        self.assertProblem(self.check(body={'tr': '<h3 id="b1">x</h3><h3 data-id="b2">y</h3>'}), 'b2')
+
+    def test_real_tree_is_valid(self):
+        problems = build.check_tree(build.PAGES, build.BRANCHES,
+                                    lambda n: build.read(build.SRC / f'{n}.body.html'))
+        self.assertEqual(problems, [])
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
