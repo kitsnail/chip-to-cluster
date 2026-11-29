@@ -1,0 +1,226 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">选型</p>
+    <h1>Pod 的第二块网卡怎么插进去：差别在它接在宿主网络栈的哪一层</h1>
+    <p class="sub">训练 Pod 除了集群网卡，常要再挂一块接高速网络的网卡。读完这一页，你能说清谁来挂、接口叫什么名字、各种 CNI 插件把它接在哪，以及按什么情况挑。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>Multus 负责把第二块网卡挂上去，决定它和宿主什么关系的是背后的 CNI 插件：macvlan 与 ipvlan 在宿主网卡上派生，host-device 把宿主的设备整块交给 Pod，bridge 与 OVS 接到宿主上的网桥。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次。这里只先给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">CNI</span>容器网络接口</h3>
+        <p>Pod 创建时被调用、给 Pod 配网卡的插件规范。规范里 CNI_IFNAME 是要在容器内创建的接口名。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">Multus</span>元插件</h3>
+        <p>它自己不配网卡，而是去调用其他 CNI 插件，所以能给一个 Pod 挂上多块。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">网络命名空间</span>Pod 自己的一套网络</h3>
+        <p>每个 Pod 有一套自己的网卡与路由。有的插件把宿主上的设备「移进」这套命名空间。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">master</span>被派生的宿主网卡</h3>
+        <p>插件文档对「在它上面派生子接口的那块宿主网卡」的叫法，本页沿用。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">MAC</span>网卡的二层地址</h3>
+        <p>以太网交换机按它转发。每块网卡通常有自己的 MAC。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">网桥</span>宿主上的虚拟交换机</h3>
+        <p>软件实现的交换机，Pod 的网卡一端接在它上面，由它把包转出去。</p>
+      </div>
+    </div>
+    <p>这六个词够读下去了。先看问题从哪来。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>问题从哪来：Pod 默认只有一块网卡，第二块要有人挂、有人接</h2>
+    <p class="lead">Multus 的 README 说，Kubernetes 里通常每个 Pod 只有一块网卡（回环除外）。设想训练 Pod 要再多一块网卡，用来接高速网络（一块是示例假设）。这件事拆成两步：谁把它挂进 Pod，挂上之后它在宿主那一侧接在哪。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 345" role="img" aria-label="Pod 里的 net1 在宿主一侧有三种接法。第一行：net1 是宿主网卡上派生出的子接口，包经宿主网卡出去。第二行：net1 就是宿主上原来的设备，被整块移进 Pod，宿主一侧不再有它。第三行：net1 接在网桥上，包经网桥出去。" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs>
+
+<rect x="10" y="10" width="880" height="100" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.5"/>
+<text x="26" y="32" font-size="14" font-weight="700" fill="#4f46e5">派生：net1 是宿主网卡上长出来的子接口（macvlan、ipvlan）</text>
+<rect x="30" y="48" width="150" height="40" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="105" y="73" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">Pod 里的 net1</text>
+<line x1="180" y1="68" x2="318" y2="68" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="320" y="48" width="200" height="40" rx="8" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.5"/>
+<text x="420" y="73" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">宿主网卡（master）</text>
+<line x1="520" y1="68" x2="638" y2="68" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="640" y="48" width="210" height="40" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="745" y="73" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">外面的网络</text>
+<text x="30" y="102" font-size="12" fill="#475569">宿主一侧还是那块网卡；Pod 里的 net1 只是它派生出的接口</text>
+
+<rect x="10" y="125" width="880" height="100" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/>
+<text x="26" y="147" font-size="14" font-weight="700" fill="#0d9488">整块移入：net1 就是宿主上原来的那块设备（host-device）</text>
+<rect x="30" y="163" width="150" height="40" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="105" y="188" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">Pod 里的 net1</text>
+<line x1="180" y1="183" x2="638" y2="183" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<text x="410" y="175" font-size="12" font-weight="700" text-anchor="middle" fill="#0d9488">设备已被移走，不再属于宿主</text>
+<rect x="640" y="163" width="210" height="40" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="745" y="188" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">外面的网络</text>
+<text x="30" y="217" font-size="12" fill="#475569">设备整块交给 Pod，宿主一侧不再有它；DEL 时被移回宿主</text>
+
+<rect x="10" y="240" width="880" height="100" rx="12" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/>
+<text x="26" y="262" font-size="14" font-weight="700" fill="#b45309">接网桥：net1 接在网桥上（bridge、ovs-cni）</text>
+<rect x="30" y="278" width="150" height="40" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="105" y="303" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">Pod 里的 net1</text>
+<line x1="180" y1="298" x2="318" y2="298" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="320" y="278" width="200" height="40" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="420" y="303" font-size="13" font-weight="700" text-anchor="middle" fill="#b45309">宿主上的网桥</text>
+<line x1="520" y1="298" x2="638" y2="298" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="640" y="278" width="210" height="40" rx="8" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="745" y="303" font-size="13" font-weight="700" text-anchor="middle" fill="#334155">外面的网络</text>
+<text x="30" y="332" font-size="12" fill="#475569">bridge 插件里 net1 是 veth pair（一对相连的虚拟网卡）的一端，另一端接网桥；ovs-cni 接的是用户自己建的 OVS 网桥</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>箭头是包离开 Pod 的方向：从 Pod 里的 net1，经宿主一侧（第二行里宿主一侧已没有这块设备），到外面的网络。三行是三种接法，只看中间那一格：上一行经过宿主网卡，中间一行宿主一侧不再有这块设备，下一行经过网桥。</figcaption>
+    </figure>
+    <p>所以要回答的是两件事：谁来挂，挂上后叫什么名字；以及三种接法各由哪些插件做、与宿主是什么关系。先看挂。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">STEP 1 · ATTACH</p>
+    <h2>先解决「挂」：Multus 在注解里点名，接口名可以指定</h2>
+    <p class="lead">Multus 是元插件，自己不配网卡，只调用其他 CNI 插件。所以「挂几块、挂哪种」要在 Pod 上写清楚，名字也在这一步定。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>在注解里点名</h3>
+        <p>Multus 文档的示例用 Pod 注解 <code>k8s.v1.cni.cncf.io/networks</code> 列出附加网络，两个网络写成 <code>macvlan-conf-1, macvlan-conf-2</code>，逗号加空格分隔。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>接口名可以指定</h3>
+        <p>在网络名后加 <code>@&lt;ifname&gt;</code> 可以指定这块网卡的名字；用 JSON 形式的注解，则写 <code>"interface"</code> 字段。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>不指定时叫什么，官方没写规则</h3>
+        <p>Multus README 的图示里 Pod 有 eth0、net0、net1；how-to 的示例输出里出现 net2；ovs-cni 的示例里是 net1。三处编号不一致，只能说「示例里这样」，不能当规则。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>CNI 规范对名字的要求</h3>
+        <p>CNI_IFNAME 是要在容器内创建的接口名，插件无法使用这个名字时必须返回错误。规范说同一个（容器 ID、接口名）在没有中间 DEL 时不应重复 ADD，由此推出：同一个容器加入同一个网络多次，只有每次的接口名不同才行。</p>
+      </div>
+    </div>
+    <p>名字有了着落。挂的动作交给 Multus，真正把网卡接到宿主上的，是它调用的那个插件，下面看它们各接在哪。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">STEP 2 · CONNECT</p>
+    <h2>再解决「接」：五个插件，对应图里的三种接法</h2>
+    <p class="lead">名字定了，网卡接在宿主网络栈的哪一层，就是各插件的事。图里三行对应下面五个插件。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">macvlan</span>派生，各有各的 MAC</h3>
+        <p>像一台已经接到宿主网卡上的交换机：把宿主网卡（master）征用（原文 enslave），在它上面派生出多个各有独立 MAC 的虚拟接口。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">ipvlan</span>派生，共用一个 MAC</h3>
+        <p>所有虚拟接口共用宿主网卡的 MAC，这是它与 macvlan 的不同。master 不写时，缺省是默认路由所在的接口。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">host-device</span>整块移入</h3>
+        <p>把宿主上已有的设备从宿主的网络命名空间移进容器的网络命名空间。这个插件页称它会忽略 CNI_IFNAME，DEL 时设备被移回宿主。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">bridge</span>接宿主的网桥</h3>
+        <p>把同一宿主上的所有容器接到宿主网络命名空间里的网桥上；每个容器的一端是 veth pair（一对相连的虚拟网卡）的一端，另一端接在网桥上。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">ovs-cni</span>接你建的 OVS 网桥</h3>
+        <p>它自己不配置网桥，由你创建网桥并把它接入 L2、L3 或 overlay 网络（L2 指同一以太网段内转发，L3 指经路由转发，overlay 指封装）；README 示例里 Pod 的 net1 接在这个网桥上。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">ipvlan</span>两个缺省不一样</h3>
+        <p>CNI ipvlan 插件的 mode 缺省是 l2；内核文档里 ipvlan 的 MODE 取 l3（标为 default）、l3s 或 l2，内核层默认是 l3。读文档时别把两处混着看。</p>
+      </div>
+    </div>
+    <p>三种接法清楚了。接着问最实际的一件事：接上之后，Pod 和宿主能不能互通？官方的回答，每个插件各说各的。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOST</p>
+    <h2>接上之后与宿主、与外面的关系：官方只在个别插件上说得明白</h2>
+    <p class="lead">回到开头的问题：接上之后，这块网卡与宿主是什么关系。五个插件的页面各写了一点，没有统一的答案。下面只列原文明说的，没写的就是没写。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">ipvlan</span>容器访问不了宿主</h3>
+        <p>ipvlan 页明说，容器经 ipvlan 接口无法访问宿主；要让容器连上宿主，建议让它再加入一个能通宿主的网络，例如 ptp 插件建的点对点链路。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">macvlan</span>页面没回答能不能访问宿主</h3>
+        <p>macvlan 页只说 isDefaultGateway、forceAddress、ipMasq 这类网关选项不属于 macvlan：要这些行为用 bridge，或为 macvlan 另行配置宿主路由。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">bridge</span>只用 L2，还要对外通信就得桥接宿主网卡</h3>
+        <p>bridge 可以只用 L2 模式；此时若除同宿主容器之间的通信外还需要其他通信，要把网桥接到宿主网卡。开启 portIsolation 后，容器只能与宿主或经网关通信。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">host-device</span>可以把宿主网卡的地址带进来</h3>
+        <p>useInterfaceNetwork 默认 false。设为 true 时，插件在把设备移进容器前取下宿主网卡的 IP 地址与路由，并在容器内应用；IPv6 自动获得的地址（SLAAC、DHCPv6）和路由器通告（RA）学到的路由不复制，DPDK 接管的设备（用户态收发包）不支持。</p>
+      </div>
+    </div>
+    <p>这些零散的答案合不成一句「Pod 能不能访问宿主」，要看具体插件。选的时候，内核文档给过一组 ipvlan 的判据，可以先用上。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2>怎么挑：先看宿主一侧要什么，再对照内核文档的判据</h2>
+    <p class="lead">下表是按前面的接法推出的倾向，不是定论。ipvlan 的三行直接来自内核文档给出的三种「可以选 ipvlan」的情形。</p>
+    <table class="tbl">
+      <thead>
+        <tr><th>你的情况</th><th>倾向</th><th>因为</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>想让 Pod 的网卡像接在宿主网卡的交换机上，各有独立 MAC</td><td>macvlan</td><td>在 master 上派生，每个虚拟接口有自己的 MAC</td></tr>
+        <tr><td>连着外部交换机或路由器的 Linux 主机上配了「每端口只允许一个 MAC」的策略</td><td>ipvlan</td><td>内核文档的第一种情形；ipvlan 的接口共用 master 的 MAC</td></tr>
+        <tr><td>master 上要建的虚拟设备数会超过网卡的 MAC 容量，性能下降是顾虑</td><td>ipvlan</td><td>内核文档的第二种情形：超过 MAC 容量会使网卡进入混杂模式（不再只收发给自己 MAC 的包）</td></tr>
+        <tr><td>子设备可能被放进不受信任的网络命名空间</td><td>ipvlan</td><td>内核文档的第三种情形：其上的 L2 可能被改动或误用</td></tr>
+        <tr><td>要把宿主上一整块设备交给一个 Pod 用</td><td>host-device</td><td>设备被整块移进 Pod，宿主一侧不再有它</td></tr>
+        <tr><td>要网关、IP 伪装这类网桥行为</td><td>bridge</td><td>macvlan 页称这些选项不属于 macvlan，要这些行为用 bridge</td></tr>
+        <tr><td>要接到自己建好的 OVS 网桥</td><td>ovs-cni</td><td>它不配置网桥，由你建好并接入 L2、L3 或 overlay 网络</td></tr>
+      </tbody>
+    </table>
+    <p>选之前最该问自己的三件事：宿主一侧还要不要保留这块网卡（host-device 会把它拿走）；上游交换机对 MAC 有没有限制；Pod 要不要与宿主互通，要的话，对应插件的页面怎么说。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>依据取自 2026-11-29 抓取的官方原文：Multus 的 README 与 how-to-use（master 分支）、CNI 规范（main 分支）、cni.dev 的 macvlan、ipvlan、host-device、bridge 插件页（current）、Linux 内核文档的 ipvlan 页（页面标题显示 7.4.0-rc4）、ovs-cni 的 README（main 分支）。cni.dev 与 ovs-cni 页面未显示具体插件版本号。</li>
+        <li>接口名 net0、net1、net2 都出自示例或示例输出；注解里网络名用逗号加空格分隔也是示例的写法，官方没有文字写出编号规则或分隔语法。</li>
+        <li>官方未述：macvlan 页没有回答 Pod 能否访问宿主；host-device 页称忽略 CNI_IFNAME，与 <code>@ifname</code> 如何组合，官方没说；内核文档只写「MAC 容量」，没给数值，「每端口只允许一个 MAC」的策略，原文字面主语是 Linux 主机，表里按原文写；ovs-cni README 没说 net1 的编号由谁决定，bridge 的 portIsolation 里「宿主」「网关」所指也没展开。</li>
+        <li>「先认六个词」里 CNI、网络命名空间、MAC、网桥的一句话是通用定义，不出自上述出处；图是示意，只画论断支持的连接关系，不画包头与端口。</li>
+        <li>ipvlan 的 master 缺省为默认路由所在的接口，该缺省只适用于非链式用法。「怎么挑」一节的倾向是依据前面机制做的归纳，不是出处里的原话；其中 ipvlan 三行取自内核文档的三种情形。</li>
+        <li>SR-IOV 的 VF 怎么进 Pod，见 <a href="note-sriov.html">SR-IOV 一页</a>；地址怎么分配、回包走哪条路不在本页。OVS 的最低版本与组播行为本页未研究。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
