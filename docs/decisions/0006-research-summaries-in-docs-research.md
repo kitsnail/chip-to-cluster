@@ -1,6 +1,6 @@
 # 0006 研究总结入库到 docs/research/，一话题一文件，作为发布页面的依据层
 
-- 状态：Accepted
+- 状态：Superseded in part by 0010
 - 日期：2026-11-29
 - 决策人：kitsnail
 
