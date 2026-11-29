@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚</title>
+<meta name="description" content="网卡怎么直接读写 GPU 显存，什么情况下会悄悄失效">
+<meta property="og:title" content="GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚">
+<meta property="og:description" content="网卡怎么直接读写 GPU 显存，什么情况下会悄悄失效">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chip-to-cluster.kitsnail87.workers.dev/note-gdr">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='5'%20fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   ai-cluster-network · 共享样式（派生自 pod-network-survey/src/shared/survey.css）
+   已删除：导航条、学习进度、简版/详版开关、证据 chip、课时/分组卡。
+   保留：设计令牌、hero、sec、card、tbl、figure/figbox、callout、footer。
+   新增：页顶返回入口 .topbar；决策页 .dec-*；手册页 .rb-*；排障页 .ts-*。
+   ============================================================ */
+:root{
+  --ink:#0f172a; --body:#334155; --muted:#56647a; --faint:#5d6c81;
+  /* muted / faint 用于小字，须在 #f6f8fb、#fff 上 ≥4.5:1（WCAG AA）；曾为 #64748b / #94a3b8，分别 4.47 与 2.41 */
+  --line:#e2e8f0; --bg:#f6f8fb; --card:#ffffff;
+  --indigo:#4f46e5; --indigo-bg:#eef2ff; --indigo-line:#c7d2fe;
+  --teal:#0d9488; --teal-bg:#f0fdfa; --teal-line:#99f6e4;
+  --amber:#b45309; --amber-bg:#fffbeb; --amber-line:#fcd34d;
+  --rose:#be123c; --rose-bg:#fff1f2; --rose-line:#fecdd3;
+  --slate:#475569; --slate-bg:#f1f5f9; --slate-line:#cbd5e1;
+  --mono:'SF Mono',ui-monospace,Menlo,Consolas,'Liberation Mono',monospace;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--body);
+  font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif;
+  font-size:15px; line-height:1.75;
+}
+.wrap{max-width:1080px; margin:0 auto; padding:0 20px}
+
+/* ---------- 页顶返回入口：纯链接，不做导航条 ---------- */
+.topbar{background:var(--bg); border-bottom:1px solid var(--line)}
+.topbar .wrap{padding-top:9px; padding-bottom:9px}
+.backlink{display:inline-block; font-size:13px; color:var(--muted); text-decoration:none; padding:2px 10px 2px 8px; border:1px solid var(--line); border-radius:999px; background:#fff}
+.backlink::before{content:"←"; margin-right:6px}
+.backlink:hover{color:var(--indigo); border-color:var(--indigo-line)}
+
+/* ---------- 顶部 ---------- */
+.hero{background:linear-gradient(160deg,#1e1b4b 0%,#312e81 58%,#0f766e 100%); color:#e2e8f0; padding:42px 0 34px}
+.kicker{font-size:12.5px; letter-spacing:.16em; color:#a5b4fc; margin:0 0 10px}
+.hero h1{font-size:29px; line-height:1.35; margin:0 0 10px; color:#fff; font-weight:700}
+.hero .sub{margin:0 0 22px; color:#c7d2fe; font-size:14.5px; max-width:78ch}
+.verdict{background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.22); border-radius:12px; padding:14px 18px}
+.verdict p:last-child{margin-bottom:0}
+.verdict b{color:#fff}
+.verdict .tag{display:inline-block; font-size:12px; color:#0f172a; background:#5eead4; border-radius:999px; padding:1px 10px; margin-right:10px; font-weight:700}
+.stats{display:flex; gap:30px; flex-wrap:wrap; margin-top:22px}
+.stat .v{color:#fff; font-size:20px; font-weight:700; line-height:1.3}
+.stat .k{color:#a5b4fc; font-size:12.5px}
+.hero .readpath{margin:20px 0 0; font-size:13.5px; color:#c7d2fe; max-width:80ch}
+.hero .readpath b{color:#fff}
+.hero .readpath a{color:#5eead4}
+
+/* ---------- 版块 ---------- */
+.sec{padding:38px 0 6px}
+.sec > .wrap > .label, .sec > .label{font-size:12px; letter-spacing:.14em; color:var(--faint); margin:0 0 6px}
+.sec h2{font-size:22px; color:var(--ink); margin:0 0 8px; line-height:1.4}
+.sec .lead{margin:0 0 20px; color:var(--body); font-size:15px; max-width:80ch}
+.sec h3{font-size:16px; color:var(--ink); margin:26px 0 10px}
+.sec h4{font-size:14.5px; color:var(--ink); margin:20px 0 8px}
+p{margin:0 0 12px}
+a{color:var(--indigo)}
+strong{color:var(--ink)}
+code{font-family:var(--mono); font-size:.88em; background:#f1f5f9; border:1px solid var(--line); border-radius:4px; padding:1px 5px; color:#0f172a; overflow-wrap:break-word}
+pre{background:#0f172a; color:#e2e8f0; border-radius:10px; padding:14px 16px; overflow-x:auto; font-family:var(--mono); font-size:12.5px; line-height:1.7; margin:0 0 14px}
+pre code{background:none; border:0; padding:0; color:inherit; white-space:pre; overflow-wrap:normal}
+.cmt{color:#64748b}
+
+/* ---------- 通用卡片 / 标记 ---------- */
+.grid{display:grid; gap:14px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+@media (max-width:820px){.g3{grid-template-columns:1fr} .g2{grid-template-columns:1fr}}
+.card{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+.card h3,.card h4{margin:0 0 6px; font-size:15px; color:var(--ink)}
+.card p:last-child{margin-bottom:0}
+.card .n{display:inline-block; font-family:var(--mono); font-size:11.5px; color:var(--indigo); background:var(--indigo-bg); border-radius:4px; padding:0 6px; margin-right:8px}
+.card.teal{border-color:var(--teal-line); background:var(--teal-bg)}
+.card.warn{border-color:var(--amber-line); background:var(--amber-bg)}
+.card.grey{background:#fbfcfe}
+.mark{font-size:11.5px; font-weight:700; border-radius:999px; padding:0 8px; white-space:nowrap; display:inline-block}
+.mark.ok{background:#ecfdf5; color:#047857; border:1px solid #a7f3d0}
+.mark.warnm{background:var(--amber-bg); color:var(--amber); border:1px solid var(--amber-line)}
+.mark.ask{background:#f1f5f9; color:#475569; border:1px solid var(--line)}
+.pill{display:inline-block; font-size:11.5px; border-radius:6px; padding:1px 8px; background:#f1f5f9; color:var(--muted); border:1px solid var(--line); white-space:nowrap}
+.pill.hi{background:var(--indigo-bg); color:var(--indigo); border-color:var(--indigo-line)}
+.pill.bad{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.pill.good{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+
+/* ---------- 提示块 ---------- */
+.callout{border-left:4px solid var(--indigo); background:var(--indigo-bg); border-radius:0 10px 10px 0; padding:14px 18px; margin:0 0 16px}
+.callout.warn{border-color:var(--amber); background:var(--amber-bg)}
+.callout.danger{border-color:var(--rose); background:var(--rose-bg)}
+.callout.teal{border-color:var(--teal); background:var(--teal-bg)}
+.callout .t{font-weight:700; color:var(--ink); margin:0 0 6px}
+.callout p:last-child{margin-bottom:0}
+.takeaway{display:flex; gap:12px; align-items:baseline; background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 10px 10px 0; padding:11px 16px; margin:0 0 18px; font-size:14.5px; color:var(--ink)}
+.takeaway b{color:var(--indigo); white-space:nowrap; font-size:13px; letter-spacing:.02em}
+
+/* ---------- 表格 ---------- */
+.tbl{width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:13.5px; margin:0 0 16px}
+.tbl th{background:#f1f5f9; color:var(--ink); text-align:left; font-weight:700; padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+.tbl td{padding:10px 12px; border-bottom:1px solid #eef2f7; vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:nth-child(even){background:#fcfdfe}
+.tbl code{white-space:nowrap}
+.tbl.nowrap-1 td:first-child{white-space:nowrap}
+.tbl .c{text-align:center}
+@media (max-width:820px){.tbl{display:block; overflow-x:auto}}
+
+/* ---------- 图：窄屏横向滑动，不压缩 ---------- */
+figure.fig{margin:0 0 20px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 16px 10px}
+figure.fig svg{display:block; width:100%; height:auto}
+figcaption{font-size:12.5px; color:var(--muted); margin-top:10px; padding-top:10px; border-top:1px dashed var(--line)}
+figcaption b{color:var(--ink)}
+.figbox{overflow-x:auto}
+.figbox svg{min-width:760px}
+
+/* ---------- 页脚：来源与口径 ---------- */
+footer{margin-top:46px; padding:20px 0 64px; border-top:1px solid var(--line); font-size:13px; color:var(--muted)}
+footer a{color:var(--muted)}
+footer h4{color:var(--ink); font-size:13.5px; margin:16px 0 6px}
+footer h4:first-child{margin-top:0}
+footer ul{margin:0 0 10px; padding-left:20px}
+footer li{margin:0 0 3px}
+footer code{font-size:12.5px}
+
+/* ============================================================
+   页型样式 · 键值行（决策 / 手册 / 排障共用的版式）
+   一行 = 左侧小标签 .k + 右侧内容 .v；窄屏标签叠到内容上方
+   ============================================================ */
+.dec-status,.dec-gap,.dec-criteria,.dec-cost,.dec-evidence,.dec-revisit,
+.rb-precheck,.rb-step,.rb-rollback,.ts-symptom{
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+  padding:14px 18px; margin:0 0 16px;
+}
+.kv{display:flex; gap:14px; margin:0 0 9px; font-size:14px}
+.kv:last-child{margin-bottom:0}
+.kv > .k{flex:0 0 76px; font-size:12px; color:var(--faint); padding-top:3px}
+.kv > .v{flex:1; min-width:0; margin:0; color:var(--body)}
+.kv > .v > p:last-child,.kv > .v > ul:last-child,.kv > .v > ol:last-child{margin-bottom:0}
+.kv > .v > pre{margin-bottom:0}
+@media (max-width:640px){.kv{flex-direction:column; gap:2px} .kv > .k{flex:none}}
+
+/* ---------- 决策页（D1–D4）：状态 → 结论 → 缺口 → 判据 → 备选 → 代价 → 证据 → 重审 ---------- */
+.dec-status{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 16px; font-size:13.5px}
+.dec-status .st{max-width:100%; font-size:12px; font-weight:700; border-radius:999px; padding:1px 11px; border:1px solid var(--slate-line); background:var(--slate-bg); color:var(--slate)}
+.dec-status .st.is-decided{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+.dec-status .st.is-conditional{background:var(--amber-bg); color:var(--amber); border-color:var(--amber-line)}
+.dec-status .st.is-open{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.dec-status .meta{color:var(--muted)}
+.dec-verdict{background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 12px 12px 0; padding:14px 18px; margin:0 0 16px; font-size:15.5px; color:var(--ink); line-height:1.7}
+.dec-verdict b{color:var(--indigo)}
+.dec-verdict p:last-child{margin-bottom:0}
+.dec-gap{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.dec-gap .kv > .k{color:var(--amber); font-weight:700}
+.dec-criteria{border-left:4px solid var(--teal)}
+.dec-alt{margin:0 0 16px}                         /* 容器：内放 table.tbl */
+.dec-alt .tbl{margin-bottom:0}
+.dec-alt .tbl td.pick,.dec-alt .tbl th.pick{background:var(--teal-bg)}
+.dec-alt .tbl .fit{color:#047857; font-weight:700}
+.dec-alt .tbl .nofit{color:var(--rose); font-weight:700}
+.dec-cost{border-left:4px solid var(--rose); background:var(--rose-bg); border-color:var(--rose-line); border-left-color:var(--rose)}
+.dec-cost .kv > .k{color:var(--rose); font-weight:700}
+.dec-evidence{background:#fbfcfe; font-size:13.5px}
+.dec-revisit{border-left:4px solid var(--slate); background:#fbfcfe}
+.dec-revisit ul{margin:0; padding-left:20px}
+.dec-revisit li{margin:0 0 4px}
+
+/* ---------- 手册页：前置检查 → 步骤（做什么 / 期望输出 / 失败看哪）→ 回滚 ---------- */
+.rb-precheck{border-left:4px solid var(--indigo)}
+.rb-precheck ul{margin:0; padding-left:0; list-style:none}
+.rb-precheck li{position:relative; padding:2px 0 2px 24px; font-size:14px}
+.rb-precheck li::before{content:"☐"; position:absolute; left:2px; top:2px; color:var(--indigo)}
+.rb-steps{list-style:none; margin:0 0 16px; padding:0; counter-reset:rbstep}
+.rb-step{counter-increment:rbstep; padding:0; overflow:hidden}
+.rb-step > .rb-head{display:flex; align-items:baseline; gap:10px; padding:11px 18px; background:#fbfcfe; border-bottom:1px solid var(--line)}
+.rb-step > .rb-head::before{content:counter(rbstep); font-family:var(--mono); font-size:12.5px; font-weight:700; color:#fff; background:var(--indigo); border-radius:6px; padding:0 8px; flex:none}
+.rb-step > .rb-head h3{margin:0; font-size:15.5px; color:var(--ink)}
+.rb-step > .rb-body{padding:12px 18px 8px}
+.rb-do > .k{color:var(--indigo)}
+.rb-expect > .k{color:#047857}
+.rb-fail > .k{color:var(--rose)}
+.rb-rollback{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.rb-rollback h3,.rb-rollback h4{margin:0 0 8px; font-size:15px; color:var(--ink)}
+
+/* ---------- 排障页：症状索引表 → 逐个症状（现象 / 原因 / 检查命令 / 处置）---------- */
+.ts-index{margin:0 0 20px}                        /* 容器：内放 table.tbl，首列放指向 #症状 id 的页内锚点 */
+.ts-index .tbl{margin-bottom:0}
+.ts-index .tbl td:first-child{white-space:nowrap}
+.ts-symptom{scroll-margin-top:16px; border-left:4px solid var(--rose)}
+.ts-symptom > h3{margin:0 0 10px; font-size:16px; color:var(--ink)}
+.ts-phenom > .k{color:var(--rose)}
+.ts-cause > .k{color:var(--amber)}
+.ts-check > .k{color:var(--indigo)}
+.ts-fix > .k{color:#047857}
+
+@media print{.sec{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念</p>
+    <h1>GPU 的数据要发往另一台机器，为什么最好别在主机内存里落一脚</h1>
+    <p class="sub">训练集群的文档里常写“开启 GPUDirect RDMA”，排障时又常看到 PIX、PHB、ACS 这些词。读完这一页，你能说清它省掉了哪一步、靠什么做到、什么情况下会悄悄失效。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>GPUDirect RDMA 让网卡直接读写 GPU 显存，省掉“先拷到主机内存再发”这一步；它能不能生效，取决于网卡和 GPU 在 PCIe 上有多近，以及中间有没有被 IOMMU、ACS 绕道。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认五个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次。这里只先给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">DMA</span>直接内存访问</h3>
+        <p>设备不经过 CPU 搬运，自己把数据读写到内存里。网卡收发数据靠的就是它。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">BAR</span>设备的地址窗口</h3>
+        <p>PCIe 设备向系统开放的一段地址空间。别的设备往这段地址读写，就是在读写这个设备。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">路径类型</span>PIX、PXB、PHB、SYS</h3>
+        <p>描述两个设备在 PCIe 拓扑上隔了多远：同一个 PCIe 交换芯片，隔着几个，同一个 NUMA 节点，还是跨节点。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">ACS</span>PCIe 访问控制</h3>
+        <p>PCIe 交换芯片上的一项访问控制设置，虚拟机离不开它。打开后，设备之间的点对点流量可能被重定向到 CPU 的根复合体。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">DMA-BUF</span>内核里的缓冲共享机制</h3>
+        <p>让 GPU 把一段显存登记给网卡的标准办法。早先的办法是 nvidia-peermem 内核模块。</p>
+      </div>
+      <div class="card grey">
+        <h3><span class="n">先看</span>相关两页</h3>
+        <p>网卡为什么能变成很多块，见 <a href="note-sriov.html">SR-IOV</a>；数据在网络里靠什么不丢，见 <a href="note-roce.html">InfiniBand、RoCE 与普通以太网</a>。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>先看问题：显存里的数据，怎么到网卡上去</h2>
+    <p class="lead">训练时要发出去的数据，原本躺在 GPU 显存里。网卡不认识显存，它只会在系统的地址空间里做 DMA。所以最直接的办法是：先把数据从显存拷到主机内存，再让网卡从主机内存里取走。这一步多出来的“落脚”，就是 GPUDirect RDMA 想省掉的。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 300" role="img" aria-label="没有 GPUDirect RDMA 时数据要经主机内存中转，有 GPUDirect RDMA 时网卡直接读写 GPU 显存" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#94a3b8"/></marker><marker id="at" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#0d9488"/></marker></defs>
+<text x="10" y="24" font-size="13" font-weight="700" fill="#64748b">没有 GPUDirect RDMA：数据在主机内存里落一脚</text>
+<rect x="10" y="40" width="170" height="78" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+<text x="95.0" y="84.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU 显存</text>
+<path d="M182 79 H258" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)" fill="none"/>
+<text x="220" y="68" font-size="11" text-anchor="middle" fill="#b45309">先拷贝</text>
+<rect x="260" y="40" width="190" height="78" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="355.0" y="77.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#b45309">主机内存</text>
+<text x="355.0" y="96.0" font-size="11.5" text-anchor="middle" fill="#475569">数据在这里落脚</text>
+<path d="M452 79 H528" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)" fill="none"/>
+<text x="490" y="68" font-size="11" text-anchor="middle" fill="#64748b">再 DMA</text>
+<rect x="530" y="40" width="150" height="78" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="605.0" y="84.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#475569">网卡</text>
+<path d="M682 79 H758" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ah)" fill="none"/>
+<rect x="760" y="40" width="130" height="78" rx="10" fill="#fff" stroke="#94a3b8" stroke-width="1.8"/>
+<text x="825.0" y="84.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#64748b">网络</text>
+<text x="10" y="168" font-size="13" font-weight="700" fill="#0d9488">有 GPUDirect RDMA：网卡直接读写显存</text>
+<rect x="10" y="184" width="170" height="78" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+<text x="95.0" y="228.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU 显存</text>
+<path d="M182 223 H528" stroke="#0d9488" stroke-width="2.5" marker-end="url(#at)" fill="none"/>
+<text x="355" y="212" font-size="12" text-anchor="middle" fill="#0d9488">网卡把显存当作一段地址，直接 DMA</text>
+<text x="355" y="244" font-size="11.5" text-anchor="middle" fill="#64748b">数据不在主机内存里落脚</text>
+<rect x="530" y="184" width="150" height="78" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="605.0" y="228.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#0d9488">网卡</text>
+<path d="M682 223 H758" stroke="#0d9488" stroke-width="2.5" marker-end="url(#at)" fill="none"/>
+<rect x="760" y="184" width="130" height="78" rx="10" fill="#fff" stroke="#94a3b8" stroke-width="1.8"/>
+<text x="825.0" y="228.0" font-size="14.5" font-weight="700" text-anchor="middle" fill="#64748b">网络</text>
+<text x="10" y="288" font-size="11.5" fill="#64748b">前提：网卡与 GPU 在 PCIe 上够近，且没有被 IOMMU、ACS 绕道（后文展开）</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>上一行是老路，数据先落进主机内存再发；下一行是直达，网卡把显存当作一段地址直接读写。</figcaption>
+    </figure>
+    <p>落脚的代价有两处：数据多搬一趟，占用主机内存与 PCIe 带宽；通信还要等这一趟拷贝完成，才能继续往下走。训练的通信本来就是 GPU 在等，多一趟就是多等一点。</p>
+    <p>NCCL 的文档记录了这条老路：早期版本发送数据时，数据先存进 CPU 内存，再交给 InfiniBand 网卡。后来在基于 NVLink 的平台上默认改成了让网卡直接读 GPU 显存。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW</p>
+    <h2>它怎么做到：让网卡把显存当作一段普通地址来读写</h2>
+    <p class="lead">PCIe 设备看到的是同一个物理地址空间，设备的 BAR 是其中的一段窗口。设备往另一个设备的 BAR 地址读写，和读写系统内存的方式一样。GPUDirect RDMA 就利用了这一点。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>GPU 显存通过 BAR 露给别的设备</h3>
+        <p>网卡不需要知道那是显存。对它来说，那只是一段可以做 DMA 的地址。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>地址翻译由 NVIDIA 驱动代劳</h3>
+        <p>操作系统没有足够的机制，在驱动之间交换这类 MMIO 区域，所以 NVIDIA 的内核驱动导出一组函数，替对端设备的驱动完成地址翻译和映射。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>流程和普通 DMA 几乎一样</h3>
+        <p>普通 DMA 要先把用户内存“钉住”，再把页列表交给设备的 DMA 引擎。GPUDirect RDMA 的控制流与之很相似，区别只是被钉住的是显存，不是主机内存。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>登记显存有两种办法</h3>
+        <p>应用或通信库把显存登记给 RDMA 设备，可以走内核的 DMA-BUF，也可以走旧的 nvidia-peermem 内核模块。NVIDIA 在支持的情况下推荐 DMA-BUF，它不需要在每个节点上再构建和加载那个模块。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">DISTANCE</p>
+    <h2>能不能走直达，先看网卡离 GPU 多远</h2>
+    <p class="lead">直达要求两个设备在 PCIe 上够近。NCCL 把“多近”分成几级，并用 <code>NCCL_NET_GDR_LEVEL</code> 规定网卡与 GPU 之间允许的最大距离，超出就不用 GPUDirect RDMA。不设置时，NCCL 按架构和环境自己选。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 424" role="img" aria-label="一台假设的双路服务器：GPU0 到四块网卡的距离依次是 PIX、PXB、PHB、SYS" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<text x="10" y="22" font-size="13" font-weight="700" fill="#64748b">示意：为了把四级都画出来而假设的一台机器，只看 GPU0 到各块网卡的距离</text>
+<rect x="10" y="36" width="520" height="326" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="24" y="54" font-size="11" fill="#94a3b8">NUMA 节点 0</text>
+<rect x="640" y="36" width="250" height="326" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="654" y="54" font-size="11" fill="#94a3b8">NUMA 节点 1</text>
+<g stroke="#94a3b8" stroke-width="2" fill="none">
+<path d="M480 84 H660"/>
+<path d="M210 104 V150"/><path d="M210 190 L110 225"/><path d="M210 190 L310 225"/>
+<path d="M110 265 L65 310"/><path d="M110 265 L155 310"/><path d="M310 265 V310"/>
+<path d="M440 104 V310"/><path d="M765 104 V310"/>
+</g>
+<text x="570" y="76" font-size="11" text-anchor="middle" fill="#64748b">CPU 间互联</text>
+<rect x="120" y="64" width="360" height="40" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="300" y="89" font-size="13" font-weight="700" text-anchor="middle" fill="#b45309">CPU 0 · 根复合体</text>
+<rect x="660" y="64" width="210" height="40" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="765" y="89" font-size="13" font-weight="700" text-anchor="middle" fill="#b45309">CPU 1 · 根复合体</text>
+<rect x="140" y="150" width="140" height="40" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.6"/>
+<text x="210" y="175" font-size="12.5" font-weight="700" text-anchor="middle" fill="#475569">PCIe 交换芯片</text>
+<rect x="40" y="225" width="140" height="40" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.6"/>
+<text x="110" y="250" font-size="12.5" font-weight="700" text-anchor="middle" fill="#475569">交换芯片 A</text>
+<rect x="240" y="225" width="140" height="40" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.6"/>
+<text x="310" y="250" font-size="12.5" font-weight="700" text-anchor="middle" fill="#475569">交换芯片 B</text>
+<rect x="25" y="310" width="80" height="40" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="2"/>
+<text x="65" y="335" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU0</text>
+<rect x="115" y="310" width="80" height="40" rx="8" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="155" y="335" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">网卡 0</text>
+<rect x="270" y="310" width="80" height="40" rx="8" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="310" y="335" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">网卡 1</text>
+<rect x="400" y="310" width="80" height="40" rx="8" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="440" y="335" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">网卡 2</text>
+<rect x="725" y="310" width="80" height="40" rx="8" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="765" y="335" font-size="13" font-weight="700" text-anchor="middle" fill="#0d9488">网卡 3</text>
+<rect x="127" y="370" width="56" height="22" rx="11" fill="#fff" stroke="#0d9488" stroke-width="1.6"/>
+<text x="155" y="386" font-size="12" font-weight="700" text-anchor="middle" fill="#0d9488">PIX</text>
+<text x="155" y="410" font-size="11.5" text-anchor="middle" fill="#475569">同一交换芯片下</text>
+<rect x="282" y="370" width="56" height="22" rx="11" fill="#fff" stroke="#0369a1" stroke-width="1.6"/>
+<text x="310" y="386" font-size="12" font-weight="700" text-anchor="middle" fill="#0369a1">PXB</text>
+<text x="310" y="410" font-size="11.5" text-anchor="middle" fill="#475569">多跳，不过 CPU</text>
+<rect x="412" y="370" width="56" height="22" rx="11" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
+<text x="440" y="386" font-size="12" font-weight="700" text-anchor="middle" fill="#b45309">PHB</text>
+<text x="440" y="410" font-size="11.5" text-anchor="middle" fill="#475569">要过 CPU 根复合体</text>
+<rect x="737" y="370" width="56" height="22" rx="11" fill="#fff" stroke="#b91c1c" stroke-width="1.6"/>
+<text x="765" y="386" font-size="12" font-weight="700" text-anchor="middle" fill="#b91c1c">SYS</text>
+<text x="765" y="410" font-size="11.5" text-anchor="middle" fill="#475569">还要跨 CPU 互联</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>设备按 PCIe 的树形连接。从 GPU0 出发，往上走到两者共同的节点，再往下走到网卡，沿途经过的东西越多，级别越远：PIX、PXB、PHB、SYS 依次越来越远。</figcaption>
+    </figure>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th>路径类型</th><th>网卡和 GPU 的关系</th><th>设为这一级时</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>LOC</td><td>——</td><td>从不使用</td></tr>
+        <tr><td>PIX</td><td>在同一个 PCIe 交换芯片下</td><td>使用，最近</td></tr>
+        <tr><td>PXB</td><td>隔着 PCIe 交换芯片，可能多跳</td><td>使用</td></tr>
+        <tr><td>PHB</td><td>在同一个 NUMA 节点，流量经过 CPU</td><td>使用</td></tr>
+        <tr><td>SYS</td><td>跨 NUMA 节点，经过 CPU 间互联（QPI、UPI 一类）</td><td>使用，最远，总是开启</td></tr>
+      </tbody>
+    </table>
+    <div class="callout teal">
+      <p class="t">例：同一块 GPU，两种配法</p>
+      <p>按上图，假设 GPU0 配的是网卡 0：落在 PIX，门限设在哪一级它都能直达。如果配到的是网卡 3：落在 SYS，门限设为 PHB 时，这条通路就不走直达，数据回到先落进主机内存的老路。</p>
+      <p>这就是 <a href="01-overview.html">缺口链全貌</a> 里“拓扑分级不达标”的来由：每块 GPU 配哪块网卡，决定了它们落在哪一级。图里的机器是假设的，真实机型的网卡数量和挂法各不相同，可以用 <code>nvidia-smi topo -mp</code> 查自己机器上 GPU 与网卡的关系。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">WHAT BREAKS IT</p>
+    <h2>距离够近，也可能被绕道：IOMMU 与 ACS</h2>
+    <p class="lead"><a href="note-sriov.html">SR-IOV 一页</a>讲过，IOMMU 让设备只能访问分给它的内存，这是隔离。而直达要的恰恰是设备之间不被绕道。隔离和直达在这里拉扯。</p>
+    <div class="grid g2">
+      <div class="card warn">
+        <h3><span class="n">1</span>IOMMU</h3>
+        <p>NCCL 的文档指出，IO 虚拟化（VT-d、IOMMU）可能把所有 PCI 点对点流量重定向到 CPU 的根复合体，导致性能显著下降，甚至挂死。网卡厂商的指南建议把主机的 IOMMU 关掉，或设为直通模式。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">2</span>ACS</h3>
+        <p>PCIe 交换芯片上若打开了 ACS，也需要关闭。可以用 <code>lspci -vvv</code> 查看，输出里出现 <code>SrcValid+</code> 说明可能已打开。有的平台能在 BIOS 里关掉 IO 虚拟化来解决。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>虚拟机里关不掉</h3>
+        <p>虚拟机离不开 ACS，所以没有关掉它这个选项。NCCL 文档给的办法是：为获得最高性能，需要在网卡上启用 ATS。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>症状像别的问题</h3>
+        <p>NCCL 文档提醒，IOMMU 引起的点对点问题，症状常像应用或框架的 bug，而不是一条清楚的 NCCL 错误，所以要主动检查。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">IN KUBERNETES</p>
+    <h2>放到 Kubernetes 里：两件事要提前对齐</h2>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>节点上登记显存的办法要就位</h3>
+        <p>NVIDIA 的 GPU Operator 文档说明，GPUDirect RDMA 要求显存能登记给 RDMA 设备，办法就是上面的 DMA-BUF 或 nvidia-peermem。用哪种取决于节点的内核与驱动，先确认支持哪种。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>Pod 拿到哪块网卡，决定了距离</h3>
+        <p>如果每个 GPU 配一块 VF（见 <a href="note-sriov.html">SR-IOV</a>），那么 GPU 和 VF 怎么配对，就是在决定它们落在 PIX、PXB 还是更远（见上一节的例子）。配错，直达可能已经关闭。<a href="01-overview.html">缺口链全貌</a>把它列为验收时要查的静默降级。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">LIMITS</p>
+    <h2>直达有两个限制：不是处处能用，也不一定更快</h2>
+    <p class="lead">前面讲的都是直达的好处。选用之前还要知道它的边界：设备要够近才能用；能用的地方，也不保证每一步都比老路快。</p>
+    <table class="tbl">
+      <thead>
+        <tr><th>限制</th><th>说明</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>不是处处能用：要共享根复合体</td><td>NVIDIA 的 GPUDirect RDMA 文档写明，最重要的限制是两个设备必须在同一个上游 PCIe 根复合体下；部分限制取决于平台，将来可能放宽</td></tr>
+        <tr><td>不一定更快：发送时读显存</td><td>发送时让网卡直接读 GPU 显存，在 PCIe 平台上已知可能比读 CPU 内存略慢，也就是说省掉落脚不一定更快；所以 NCCL 把它做成单独的开关 <code>NCCL_NET_GDR_READ</code>，默认值随平台而异</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>取自 NVIDIA：CUDA 文档里的《GPUDirect RDMA》概览（BAR、地址翻译、与普通 DMA 的类比、根复合体限制）；NCCL 用户指南的环境变量（<code>NCCL_NET_GDR_LEVEL</code>、<code>NCCL_NET_GDR_READ</code>、路径类型）与 GPU 故障排查章节（IOMMU、ACS、虚拟机里的 ATS）；GPU Operator 文档（DMA-BUF 与 nvidia-peermem）；网卡厂商的 GPU 集群网络指南（ACS 与 IOMMU 的设置建议）。</li>
+        <li>“早期版本数据先进 CPU 内存再进网卡”来自 NCCL 文档对 <code>NCCL_NET_GDR_READ</code> 的说明，对象是发送方向；本页不给版本号，具体默认值以你所用版本的文档为准。</li>
+        <li>CUDA 文档把“同一上游根复合体”列为限制，NCCL 则允许把距离放宽到 SYS；两者口径不同，本页如实并列，不判断某个具体平台能否在更远的级别上直达。</li>
+        <li>距离一节的图是为说明四级而假设的拓扑，不对应任何具体机型；“门限设为 PHB 时 SYS 不走直达”是按 <code>NCCL_NET_GDR_LEVEL</code> 的定义推出的例子。<code>nvidia-smi topo -mp</code> 取自 NVIDIA GPUDirect Storage 配置指南，其图例在 PHB 与 SYS 之间还有一级 NODE（同一 NUMA 节点内跨多个主桥），NCCL 文档列出的路径类型里没有这一级，本页按 NCCL 文档的五级讲，两者对照时以所用版本的文档为准。</li>
+        <li>“隔离与直达在这里拉扯”和“落脚的代价”是依据上述机制做的归纳，不是出处原话；本页没有性能数字，GPUDirect Storage 不在范围内。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
+</main>
+</body>
+</html>

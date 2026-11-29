@@ -1,6 +1,7 @@
 // 站点行为（assets 目录、404 兜底、URL 规范化）的唯一来源，随代码走，可审查、可回滚。
 // 注意：构建命令与部署命令不在本文件里，Cloudflare 只从 dashboard 读，
-// 见 README「部署」一节；漏填构建命令会让构建当场失败。
+// 见 README「部署」一节。Cloudflare 不再构建，只部署入库的 public/（ADR-0012），
+// 所以 public/ 必须在提交里，构建命令须为空。
 //
 // 本文件是 jsonc，允许注释。
 {
@@ -10,7 +11,7 @@
   "compatibility_date": "2026-11-28",
 
   "assets": {
-    // 构建产物目录，由 tools/build.py 生成（已 gitignore，不入库）
+    // 构建产物目录，由 tools/build.py 生成并入库（CI 校验与源码一致，ADR-0012）
     "directory": "./public",
 
     // 找不到静态资源时，返回目录树中最近的 404.html，并保留 404 状态码。
