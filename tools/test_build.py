@@ -173,9 +173,9 @@ class TreeRender(unittest.TestCase):
     PAGES = {
         'idx': P('入口', 'root', None, None),
         'tr': P('领域甲：全景', 'trunk', 'idx', None),
-        'l1': P('叶一', 'leaf', 'tr', 'b2'),
-        'l2': P('叶二 <特殊&符号>', 'leaf', 'tr', 'b2'),
-        'l3': P('叶三', 'leaf', 'tr', None),
+        'l1': P('叶一', 'leaf', 'tr', 'b2', '读完能回答一'),
+        'l2': P('叶二 <特殊&符号>', 'leaf', 'tr', 'b2', '问 <b>&答'),
+        'l3': P('叶三', 'leaf', 'tr', None, '读完能回答三'),
         'ax': P('辅助', 'aux', None, None),
     }
     BRANCHES = {'tr': {'b1': '枝一', 'b2': '枝二'}}
@@ -214,6 +214,12 @@ class TreeRender(unittest.TestCase):
         out = self.tree()
         self.assertIn('叶二 &lt;特殊&amp;符号&gt;', out)
         self.assertNotIn('<特殊', out)
+
+    def test_blurb_shown_and_escaped(self):
+        out = self.tree()
+        self.assertIn('<span class="blurb">读完能回答一</span>', out)
+        self.assertIn('问 &lt;b&gt;&amp;答', out)
+        self.assertNotIn('<b>', out)
 
     def test_counts(self):
         self.assertIn('2 个枝', self.tree())
@@ -268,7 +274,7 @@ class TreeRules(unittest.TestCase):
         pages = {
             'idx': self.P('入口', 'root', None, None),
             'tr': self.P('干', 'trunk', 'idx', None),
-            'lf': self.P('叶', 'leaf', 'tr', 'b1'),
+            'lf': self.P('叶', 'leaf', 'tr', 'b1', '读完能回答甲'),
             'ax': self.P('辅助', 'aux', None, None),
         }
         pages.update(over)
@@ -295,16 +301,21 @@ class TreeRules(unittest.TestCase):
 
     def test_leaf_without_branch_is_allowed(self):
         # 暂未归枝的叶允许存在（树上标为待挂接），但父干必须有
-        self.assertEqual(self.check(self.pages(lf=self.P('叶', 'leaf', 'tr', None))), [])
+        self.assertEqual(self.check(self.pages(lf=self.P('叶', 'leaf', 'tr', None, '读完能回答甲'))), [])
+
+    def test_leaf_without_blurb(self):
+        # 并入树之后，「读完能回答什么」只存在于登记处，叶必须写
+        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'leaf', 'tr', 'b1'))), 'lf', '一句话')
+        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'leaf', 'tr', 'b1', '  '))), 'lf', '一句话')
 
     def test_unknown_role(self):
-        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'twig', 'tr', None))), 'lf', 'twig')
+        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'twig', 'tr', None, '读完能回答甲'))), 'lf', 'twig')
 
     def test_no_root(self):
         pages = self.pages()
         del pages['idx']
         pages['tr'] = self.P('干', 'trunk', None, None)
-        pages['lf'] = self.P('叶', 'leaf', 'tr', None)
+        pages['lf'] = self.P('叶', 'leaf', 'tr', None, '读完能回答甲')
         self.assertProblem(self.check(pages), '根')
 
     def test_two_roots(self):
@@ -317,21 +328,21 @@ class TreeRules(unittest.TestCase):
         self.assertProblem(self.check(self.pages(tr=self.P('干', 'trunk', None, None))), 'tr')
 
     def test_leaf_without_parent_is_orphan(self):
-        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'leaf', None, None))), 'lf', '孤儿')
+        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'leaf', None, None, '读完能回答甲'))), 'lf', '孤儿')
 
     def test_leaf_parent_missing(self):
-        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'leaf', 'ghost', None))), 'lf', 'ghost')
+        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'leaf', 'ghost', None, '读完能回答甲'))), 'lf', 'ghost')
 
     def test_leaf_parent_must_be_trunk(self):
         # 叶不能挂在叶或根上，层级不跳、不叠
-        self.assertProblem(self.check(self.pages(l2=self.P('叶二', 'leaf', 'lf', None))), 'l2', '干')
-        self.assertProblem(self.check(self.pages(l2=self.P('叶二', 'leaf', 'idx', None))), 'l2', '干')
+        self.assertProblem(self.check(self.pages(l2=self.P('叶二', 'leaf', 'lf', None, '答'))), 'l2', '干')
+        self.assertProblem(self.check(self.pages(l2=self.P('叶二', 'leaf', 'idx', None, '答'))), 'l2', '干')
 
     def test_aux_must_not_have_parent(self):
         self.assertProblem(self.check(self.pages(ax=self.P('辅助', 'aux', 'tr', None))), 'ax')
 
     def test_leaf_branch_must_be_declared(self):
-        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'leaf', 'tr', 'zz'))), 'lf', 'zz')
+        self.assertProblem(self.check(self.pages(lf=self.P('叶', 'leaf', 'tr', 'zz', '读完能回答甲'))), 'lf', 'zz')
 
     def test_branches_of_non_trunk(self):
         self.assertProblem(self.check(branches={'lf': {'x': 'x'}}), 'lf', '干')

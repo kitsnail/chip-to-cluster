@@ -26,22 +26,26 @@ SRC = ROOT / 'src'
 SHARED = SRC / 'shared'
 DEFAULT_OUT = ROOT / 'public'
 
-# 页面登记处：页名 -> Page(标题, 角色, 父页, 所挂的枝)。这是页面树的唯一事实来源（ADR-0007）。
+# 页面登记处：页名 -> Page(标题, 角色, 父页, 所挂的枝, 一句话)。这是页面树的唯一事实来源（ADR-0007）。
 #   角色 root  根：入口页，全站 1 个，无父页。
 #        trunk 干：一个领域的全景页，父页是根。
-#        leaf  叶：独立知识点页，父页是某个干；枝可暂缺（树上标为待挂接）。
+#        leaf  叶：独立知识点页，父页是某个干；枝可暂缺（树上标为待挂接）；
+#              必须写一句话「读完能回答什么」，入口页的树在叶名下显示它。
 #        aux   辅助页（目录、404）：不入树，无父页。
 # 枝是干页上的锚点，登记在下面的 BRANCHES；叶的「所挂的枝」必须在其父干的 BRANCHES 里。
 # 顺序仅影响默认构建与报错提示的顺序。
-Page = namedtuple('Page', 'title role parent branch')
+Page = namedtuple('Page', 'title role parent branch blurb', defaults=('',))
 
 PAGES = {
     '00-index':    Page('chip-to-cluster · 入口', 'root', None, None),
     '01-overview': Page('训练集群的 Pod 网络：缺口链全貌', 'trunk', '00-index', None),
     'notes':       Page('知识点', 'aux', None, None),
-    'note-sriov':  Page('SR-IOV：一块物理网卡怎么变成很多块', 'leaf', '01-overview', 'd2'),
-    'note-roce':   Page('训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选', 'leaf', '01-overview', 'backend'),
-    'note-gdr':    Page('GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚', 'leaf', '01-overview', 'accept'),
+    'note-sriov':  Page('SR-IOV：一块物理网卡怎么变成很多块', 'leaf', '01-overview', 'd2',
+                        '一块物理网卡怎么变成很多块，一个 VF 怎么变成 Pod 里的一块网卡'),
+    'note-roce':   Page('训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选', 'leaf', '01-overview', 'backend',
+                        '训练集群后端网络三条路各靠什么保证不丢包，怎么按自己的情况挑'),
+    'note-gdr':    Page('GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚', 'leaf', '01-overview', 'accept',
+                        '网卡怎么直接读写 GPU 显存，什么情况下会悄悄失效'),
     '404':         Page('404 · 页面不存在', 'aux', None, None),
 }
 
@@ -87,6 +91,8 @@ def check_tree(pages, branches, body_of):
                 problems.append(f'{name}: 父页 {pg.parent} 未登记')
             elif parent.role != 'trunk':
                 problems.append(f'{name}: 叶的父页必须是干（{pg.parent} 是 {parent.role}）')
+            elif not pg.blurb.strip():
+                problems.append(f'{name}: 叶必须写一句话，说明读完能回答什么')
             elif pg.branch and pg.branch not in branches.get(pg.parent, {}):
                 problems.append(f'{name}: 枝 {pg.branch!r} 未在 {pg.parent} 的 BRANCHES 里登记')
     for trunk, bs in branches.items():
@@ -115,6 +121,10 @@ def render_tree(pages, branches):
     def link(name, text, anchor=''):
         return f'<a href="{href(name, anchor)}">{html.escape(text)}</a>'
 
+    def leaf_li(name, pg):
+        return (f'<li>{link(name, pg.title)}'
+                f'<span class="blurb">{html.escape(pg.blurb)}</span></li>')
+
     out = ['<div class="tree">']
     for trunk, tpg in pages.items():
         if tpg.role != 'trunk':
@@ -131,7 +141,7 @@ def render_tree(pages, branches):
             if mine:
                 out.append('        <ul class="leaves">')
                 for n, pg in mine:
-                    out.append(f'          <li>{link(n, pg.title)}</li>')
+                    out.append('          ' + leaf_li(n, pg))
                 out.append('        </ul>')
             out.append('      </li>')
         loose = [(n, pg) for n, pg in leaves if not pg.branch]
@@ -139,7 +149,7 @@ def render_tree(pages, branches):
             out.append('      <li class="loose"><span class="pill bad">待挂接</span> <span class="tree-meta">已写成，还没归到某个枝</span>')
             out.append('        <ul class="leaves">')
             for n, pg in loose:
-                out.append(f'          <li>{link(n, pg.title)}</li>')
+                out.append('          ' + leaf_li(n, pg))
             out.append('        </ul>')
             out.append('      </li>')
         out.append('    </ul>')
