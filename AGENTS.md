@@ -20,6 +20,7 @@ python3 -m http.server -d public 8000   # 本地预览
   `src/<页名>.extra.css` 可选。`src/_templates/` 是页型模板，复制后删注释再用。
 - `tools/build.py`：构建，含页面表 `PAGES` 与自包含守卫；`tools/test_build.py` 是守卫的测试，改守卫先改测试。`wrangler.jsonc`：站点行为。
 - `public/`：构建产物，已 gitignore，**不要手改**。
+- `docs/decisions/`：ADR。`docs/research/`：研究总结，页面论断的依据层，不构建、不发布，用法见「研究总结」一节。
 - `scratch/`：本地临时存放区，已 gitignore，不入库、不发布，用法见下节「临时存放区」。
 - 入口页 `00-index` 输出为 `index.html`，其余同名输出。部署细节与 dashboard 设置见 `README.md`。
 
@@ -57,9 +58,19 @@ scratch/
 - 按生命周期分格，不按主题分类。位置即状态，不另维护索引。
 - 决定要做、且写得出完成标准的，开 issue 并删掉 inbox 那一行；issue 才是任务登记处。
 - `sources/` 里每份资料的文件头写 URL 与抓取日期。本区**不是出处**，页面论断只引官方或原始来源。
-- 话题写成页面后，整目录搬进 `archive/`。Agent 不自行删除 `archive/`；
+- 话题写成页面后，先把结论与出处提炼进 `docs/research/<slug>.md`，再把剩余整目录搬进 `archive/`。Agent 不自行删除 `archive/`；
   清理由 kitsnail 定，候选用 `find scratch/archive -mindepth 1 -maxdepth 1 -mtime +90` 列出。
 - 本区没有版本历史也没有备份；不放凭据。
+
+## 研究总结 `docs/research/`
+
+页面论断的依据层，入库、不构建、不发布（[ADR-0006](docs/decisions/0006-research-summaries-in-docs-research.md)）。
+一个话题一个文件 `docs/research/<slug>.md`，与支撑页面同名（去掉 `note-` 前缀，主线页用页名），模板见 `docs/research/template.md`。
+
+- 固定四节：问题、结论、论断与出处、官方未述与口径。每条论断标类型：官方文档 / 实测 / 二手。
+- 新写页面必须有对应的研究总结；已有页面不强制补，改到哪页补哪页。
+- 页面论断变了，同一个 PR 里同步改研究总结。页面不链接到这里，靠同名对应；页脚「来源与口径」仍列出处。
+- 只写自己的话、出处、取用日期与必要的短摘录，不整页拷贝第三方文档；整页抓取留在 `scratch/`。
 
 ## 读者
 
