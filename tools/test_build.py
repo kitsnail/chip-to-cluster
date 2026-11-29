@@ -506,5 +506,20 @@ class RealMain(unittest.TestCase):
                 self.assertEqual(out.count('</main>'), 1)
 
 
+class NotFoundCopy(unittest.TestCase):
+    """404 页的文案须符合现状：入口页已是知识树，不再有「章节状态表」。"""
+
+    STALE = ('骨架阶段', '章节状态表')
+
+    def test_404_copy_has_no_stale_phrases(self):
+        html = build.render('404')
+        for phrase in self.STALE:
+            self.assertNotIn(phrase, html)
+
+    def test_404_keeps_root_absolute_home_link(self):
+        # 见 src/404.body.html 注释：必须根绝对，否则深层坏链会再次 404
+        self.assertIn('href="/"', build.render('404'))
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
