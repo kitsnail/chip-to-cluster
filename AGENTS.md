@@ -42,7 +42,8 @@ python3 -m http.server -d public 8000   # 本地预览
 
 1. 先问：它挂在哪？按顺序找：①挂得上某个枝，写成叶；②挂不上，在干页加一个枝（`BRANCHES` 登记 + 干页加同名 `id`）；
    ③干页也放不下，才开新领域，**先问 kitsnail**；④暂无归处的留在 `scratch/`，不进发布树。
-2. 叶用 `src/_templates/` 里最贴近的页型模板，复制到 `src/note-<slug>.body.html`，删注释再用。
+2. 叶默认用 `src/_templates/leaf.body.html`（决策记录 D1 到 D4 才用 `decision`），复制到 `src/note-<slug>.body.html`，删注释再用。
+   动笔前先定「中心问题」与「逻辑线」并写进 issue 与研究总结头部（[ADR-0014](docs/decisions/0014-leaf-template-and-narrative-line.md)）；写完自测：只读各节标题，能复述整页论证。
    正文不写 `<main>`：模板统一包一层，每页恰好 1 个 main 地标（守卫检查）。
 3. 在 `PAGES` 登记 `Page(标题, 'leaf', '<干页名>', '<枝 id 或 None>', '<一句话：读完能回答什么>')`。
    一句话必填（守卫检查），树在叶名下显示；暂挂不上枝才用 `None`，并在 PR 里说明。
@@ -90,6 +91,7 @@ scratch/
 - 页面论断变了，同一个 PR 里同步改研究总结。页面不链接到这里；页面与研究总结的对应以研究总结头部「支撑页面」行为准（取代原「靠同名对应」，见 ADR-0010）；页脚「来源与口径」仍列出处。
 - 只写自己的话、出处、取用日期与必要的短摘录，不整页拷贝第三方文档；整页抓取留在 `scratch/`。
 - 内容生产遵循 [ADR-0010](docs/decisions/0010-content-pipeline-v2.md)：阶段、「核对」列取值与守卫都在那里，页面只用「支持」的论断。
+- 叶页的结构遵循 [ADR-0014](docs/decisions/0014-leaf-template-and-narrative-line.md)：研究总结头部写「中心问题」「逻辑线」，S3 检查问题清单里每一问至少有一条「支持」的论断。
 
 ## 读者
 

@@ -43,6 +43,7 @@ body:
       label: 页型
       description: 对应 src/_templates/ 中的模板
       options:
+        - leaf
         - decision
         - overview
         - reference
@@ -55,6 +56,20 @@ body:
     attributes:
       label: 挂枝
       description: 挂在哪个干的哪个枝上。先看 tools/build.py 的 PAGES/BRANCHES，挂不上才提新枝；开新领域先问 kitsnail
+    validations:
+      required: false
+  - type: input
+    id: central_question
+    attributes:
+      label: 中心问题
+      description: 整页围着转的一个问题，一句话（叶页必填，ADR-0014）
+    validations:
+      required: false
+  - type: input
+    id: narrative_line
+    attributes:
+      label: 逻辑线
+      description: 缺口链 / 选型对比 / 时间顺序 / 缺口链接选型对比，加一句贯穿全页的枢纽（叶页必填）
     validations:
       required: false
   - type: textarea
