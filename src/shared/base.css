@@ -5,7 +5,8 @@
    新增：页顶返回入口 .topbar；决策页 .dec-*；手册页 .rb-*；排障页 .ts-*。
    ============================================================ */
 :root{
-  --ink:#0f172a; --body:#334155; --muted:#64748b; --faint:#94a3b8;
+  --ink:#0f172a; --body:#334155; --muted:#56647a; --faint:#5d6c81;
+  /* muted / faint 用于小字，须在 #f6f8fb、#fff 上 ≥4.5:1（WCAG AA）；曾为 #64748b / #94a3b8，分别 4.47 与 2.41 */
   --line:#e2e8f0; --bg:#f6f8fb; --card:#ffffff;
   --indigo:#4f46e5; --indigo-bg:#eef2ff; --indigo-line:#c7d2fe;
   --teal:#0d9488; --teal-bg:#f0fdfa; --teal-line:#99f6e4;
