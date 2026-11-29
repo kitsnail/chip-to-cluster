@@ -20,6 +20,7 @@ python3 -m http.server -d public 8000   # 本地预览
   `src/<页名>.extra.css` 可选。`src/_templates/` 是页型模板，复制后删注释再用。
 - `tools/build.py`：构建，含页面表 `PAGES` 与自包含守卫；`tools/test_build.py` 是守卫的测试，改守卫先改测试。`wrangler.jsonc`：站点行为。
 - `public/`：构建产物，已 gitignore，**不要手改**。
+- `scratch/`：本地临时存放区，已 gitignore，不入库、不发布，用法见下节「临时存放区」。
 - 入口页 `00-index` 输出为 `index.html`，其余同名输出。部署细节与 dashboard 设置见 `README.md`。
 
 ## 新增一页
@@ -40,6 +41,25 @@ python3 -m http.server -d public 8000   # 本地预览
 
 **知识点区**（ADR-0004）：零散的概念与选型页，**不占编号**。页名 `note-<slug>`，在 `PAGES` 登记，
 并在目录页 `src/notes.body.html` 补一行（分组、一句话、类型、已挂接到）。归类只写在目录页，网址不带分类。
+
+## 临时存放区 `scratch/`
+
+放还没成形的研究：待研究的问题、讨论话题、原始资料、草稿（[ADR-0005](docs/decisions/0005-scratch-area-by-lifecycle.md)）。
+按需创建，新克隆里没有它是正常的。
+
+```
+scratch/
+  inbox.md                    待研究问题与待讨论话题，一行一条：日期 · 问题 · 来源
+  topics/<slug>/              在研话题，一题一目录：README.md（一句话问题、状态、去向）、sources/、notes.md
+  archive/<yyyy-mm>-<slug>/   已产出或已搁置的话题，整目录搬入
+```
+
+- 按生命周期分格，不按主题分类。位置即状态，不另维护索引。
+- 决定要做、且写得出完成标准的，开 issue 并删掉 inbox 那一行；issue 才是任务登记处。
+- `sources/` 里每份资料的文件头写 URL 与抓取日期。本区**不是出处**，页面论断只引官方或原始来源。
+- 话题写成页面后，整目录搬进 `archive/`。Agent 不自行删除 `archive/`；
+  清理由 kitsnail 定，候选用 `find scratch/archive -mindepth 1 -maxdepth 1 -mtime +90` 列出。
+- 本区没有版本历史也没有备份；不放凭据。
 
 ## 读者
 
