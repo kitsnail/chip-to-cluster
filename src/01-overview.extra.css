@@ -10,7 +10,6 @@
 .declist .card.d3 h3 .dc{background:var(--amber)}
 .declist .card.d4 h3 .dc{background:var(--slate)}
 .declist .card p{font-size:14px}
-.declist .more{margin-left:10px; font-size:13px; white-space:nowrap}
 /* 生长图按 1000 宽设计：窄屏横向滑动，从左到右读 */
 .figbox.wide svg{min-width:960px}
 .declist .card .dep{margin:0 0 6px; padding:3px 10px; font-size:12.5px; color:var(--muted); background:#f8fafc; border-radius:6px}

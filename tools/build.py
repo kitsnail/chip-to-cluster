@@ -107,6 +107,43 @@ def check_tree(pages, branches, body_of):
     return problems
 
 
+class _Hrefs(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.hrefs = []
+
+    def handle_starttag(self, tag, attrs):
+        for k, v in attrs:
+            if k == 'href' and v:
+                self.hrefs.append(v)
+
+
+def check_links(pages, body_of):
+    """检查站内链接，返回问题列表；空列表表示通过。
+
+    指向 <页名>.html 的链接，目标必须是已登记的页面（入口页输出名 index.html 对应 00-index）；
+    带 #锚点 的，锚点必须真实存在于目标页正文。站外、#页内、mailto、空链接不在此检查
+    （站外由自包含守卫拦截）。树上不留指向未写页面的占位链接。
+    """
+    by_out = {OUT_NAME.get(n, n): n for n in pages}
+    problems = []
+    for name in pages:
+        parser = _Hrefs()
+        parser.feed(body_of(name))
+        parser.close()
+        for href in parser.hrefs:
+            m = re.fullmatch(r'([A-Za-z0-9_-]+)\.html(?:#(.+))?', href)
+            if not m:
+                continue
+            out_name, anchor = m.groups()
+            target = by_out.get(out_name)
+            if target is None:
+                problems.append(f'{name}: 链接 {href} 指向未登记的页面；写出该页并登记后再链，或去掉链接')
+            elif anchor and not re.search(r'\sid\s*=\s*["\']?' + re.escape(anchor) + r'["\'\s>]', body_of(target)):
+                problems.append(f'{name}: 链接 {href} 的锚点 #{anchor} 在 {target} 正文里不存在')
+    return problems
+
+
 TREE_PLACEHOLDER = '<!--@tree-->'
 
 
@@ -347,6 +384,7 @@ def main(argv):
         if not (SRC / f'{n}.body.html').exists():
             sys.exit(f'缺少源文件: src/{n}.body.html')
     problems = check_tree(PAGES, BRANCHES, lambda n: read(SRC / f'{n}.body.html'))
+    problems += check_links(PAGES, lambda n: read(SRC / f'{n}.body.html'))
     if problems:
         sys.exit('页面树不合规：\n  ' + '\n  '.join(problems))
     outdir.mkdir(parents=True, exist_ok=True)
