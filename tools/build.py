@@ -55,6 +55,8 @@ PAGES = {
                         'Pod 的第二块网卡怎么挂进去、叫什么名字、接在宿主网络栈的哪一层，以及按什么情况挑'),
     'note-address-ipam': Page('附加网卡的地址从哪来：谁发、发哪一段、重建后还是不是原来那个', 'leaf', '01-overview', 'd3',
                         '附加网卡的 IP 谁来发、按什么规则选池、重建后能不能复用原 IP、冲突谁来发现，以及怎么挑'),
+    'note-routing': Page('多网卡 Pod 的回包：由哪张路由表、哪条默认路由决定出口', 'leaf', '01-overview', 'd4',
+                        '多块网卡时回包怎样选出口、选错时官方写了什么没写什么，以及 Spiderpool 怎么按源地址分表'),
     'note-roce':   Page('训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选', 'leaf', '01-overview', 'backend',
                         '训练集群后端网络三条路各靠什么保证不丢包，怎么按自己的情况挑'),
     'note-overlay-underlay': Page('overlay 还是 underlay：Pod 的包怎么穿过底层网络', 'leaf', '01-overview', 'd1',

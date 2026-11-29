@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>多网卡 Pod 的回包：由哪张路由表、哪条默认路由决定出口</title>
+<meta name="description" content="多块网卡时回包怎样选出口、选错时官方写了什么没写什么，以及 Spiderpool 怎么按源地址分表">
+<meta property="og:title" content="多网卡 Pod 的回包：由哪张路由表、哪条默认路由决定出口">
+<meta property="og:description" content="多块网卡时回包怎样选出口、选错时官方写了什么没写什么，以及 Spiderpool 怎么按源地址分表">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chip-to-cluster.kitsnail87.workers.dev/note-routing">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='5'%20fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   ai-cluster-network · 共享样式（派生自 pod-network-survey/src/shared/survey.css）
+   已删除：导航条、学习进度、简版/详版开关、证据 chip、课时/分组卡。
+   保留：设计令牌、hero、sec、card、tbl、figure/figbox、callout、footer。
+   新增：页顶返回入口 .topbar；决策页 .dec-*；手册页 .rb-*；排障页 .ts-*。
+   ============================================================ */
+:root{
+  --ink:#0f172a; --body:#334155; --muted:#56647a; --faint:#5d6c81;
+  /* muted / faint 用于小字，须在 #f6f8fb、#fff 上 ≥4.5:1（WCAG AA）；曾为 #64748b / #94a3b8，分别 4.47 与 2.41 */
+  --line:#e2e8f0; --bg:#f6f8fb; --card:#ffffff;
+  --indigo:#4f46e5; --indigo-bg:#eef2ff; --indigo-line:#c7d2fe;
+  --teal:#0d9488; --teal-bg:#f0fdfa; --teal-line:#99f6e4;
+  --amber:#b45309; --amber-bg:#fffbeb; --amber-line:#fcd34d;
+  --rose:#be123c; --rose-bg:#fff1f2; --rose-line:#fecdd3;
+  --slate:#475569; --slate-bg:#f1f5f9; --slate-line:#cbd5e1;
+  --mono:'SF Mono',ui-monospace,Menlo,Consolas,'Liberation Mono',monospace;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--body);
+  font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif;
+  font-size:15px; line-height:1.75;
+}
+.wrap{max-width:1080px; margin:0 auto; padding:0 20px}
+
+/* ---------- 页顶返回入口：纯链接，不做导航条 ---------- */
+.topbar{background:var(--bg); border-bottom:1px solid var(--line)}
+.topbar .wrap{padding-top:9px; padding-bottom:9px}
+.backlink{display:inline-block; font-size:13px; color:var(--muted); text-decoration:none; padding:2px 10px 2px 8px; border:1px solid var(--line); border-radius:999px; background:#fff}
+.backlink::before{content:"←"; margin-right:6px}
+.backlink:hover{color:var(--indigo); border-color:var(--indigo-line)}
+
+/* ---------- 顶部 ---------- */
+.hero{background:linear-gradient(160deg,#1e1b4b 0%,#312e81 58%,#0f766e 100%); color:#e2e8f0; padding:42px 0 34px}
+.kicker{font-size:12.5px; letter-spacing:.16em; color:#a5b4fc; margin:0 0 10px}
+.hero h1{font-size:29px; line-height:1.35; margin:0 0 10px; color:#fff; font-weight:700}
+.hero .sub{margin:0 0 22px; color:#c7d2fe; font-size:14.5px; max-width:78ch}
+.verdict{background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.22); border-radius:12px; padding:14px 18px}
+.verdict p:last-child{margin-bottom:0}
+.verdict b{color:#fff}
+.verdict .tag{display:inline-block; font-size:12px; color:#0f172a; background:#5eead4; border-radius:999px; padding:1px 10px; margin-right:10px; font-weight:700}
+.stats{display:flex; gap:30px; flex-wrap:wrap; margin-top:22px}
+.stat .v{color:#fff; font-size:20px; font-weight:700; line-height:1.3}
+.stat .k{color:#a5b4fc; font-size:12.5px}
+.hero .readpath{margin:20px 0 0; font-size:13.5px; color:#c7d2fe; max-width:80ch}
+.hero .readpath b{color:#fff}
+.hero .readpath a{color:#5eead4}
+
+/* ---------- 版块 ---------- */
+.sec{padding:38px 0 6px}
+.sec > .wrap > .label, .sec > .label{font-size:12px; letter-spacing:.14em; color:var(--faint); margin:0 0 6px}
+.sec h2{font-size:22px; color:var(--ink); margin:0 0 8px; line-height:1.4}
+.sec .lead{margin:0 0 20px; color:var(--body); font-size:15px; max-width:80ch}
+.sec h3{font-size:16px; color:var(--ink); margin:26px 0 10px}
+.sec h4{font-size:14.5px; color:var(--ink); margin:20px 0 8px}
+p{margin:0 0 12px}
+a{color:var(--indigo)}
+strong{color:var(--ink)}
+code{font-family:var(--mono); font-size:.88em; background:#f1f5f9; border:1px solid var(--line); border-radius:4px; padding:1px 5px; color:#0f172a; overflow-wrap:break-word}
+pre{background:#0f172a; color:#e2e8f0; border-radius:10px; padding:14px 16px; overflow-x:auto; font-family:var(--mono); font-size:12.5px; line-height:1.7; margin:0 0 14px}
+pre code{background:none; border:0; padding:0; color:inherit; white-space:pre; overflow-wrap:normal}
+.cmt{color:#64748b}
+
+/* ---------- 通用卡片 / 标记 ---------- */
+.grid{display:grid; gap:14px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+@media (max-width:820px){.g3{grid-template-columns:1fr} .g2{grid-template-columns:1fr}}
+.card{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+.card h3,.card h4{margin:0 0 6px; font-size:15px; color:var(--ink)}
+.card p:last-child{margin-bottom:0}
+.card .n{display:inline-block; font-family:var(--mono); font-size:11.5px; color:var(--indigo); background:var(--indigo-bg); border-radius:4px; padding:0 6px; margin-right:8px}
+.card.teal{border-color:var(--teal-line); background:var(--teal-bg)}
+.card.warn{border-color:var(--amber-line); background:var(--amber-bg)}
+.card.grey{background:#fbfcfe}
+.mark{font-size:11.5px; font-weight:700; border-radius:999px; padding:0 8px; white-space:nowrap; display:inline-block}
+.mark.ok{background:#ecfdf5; color:#047857; border:1px solid #a7f3d0}
+.mark.warnm{background:var(--amber-bg); color:var(--amber); border:1px solid var(--amber-line)}
+.mark.ask{background:#f1f5f9; color:#475569; border:1px solid var(--line)}
+.pill{display:inline-block; font-size:11.5px; border-radius:6px; padding:1px 8px; background:#f1f5f9; color:var(--muted); border:1px solid var(--line); white-space:nowrap}
+.pill.hi{background:var(--indigo-bg); color:var(--indigo); border-color:var(--indigo-line)}
+.pill.bad{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.pill.good{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+
+/* ---------- 提示块 ---------- */
+.callout{border-left:4px solid var(--indigo); background:var(--indigo-bg); border-radius:0 10px 10px 0; padding:14px 18px; margin:0 0 16px}
+.callout.warn{border-color:var(--amber); background:var(--amber-bg)}
+.callout.danger{border-color:var(--rose); background:var(--rose-bg)}
+.callout.teal{border-color:var(--teal); background:var(--teal-bg)}
+.callout .t{font-weight:700; color:var(--ink); margin:0 0 6px}
+.callout p:last-child{margin-bottom:0}
+.takeaway{display:flex; gap:12px; align-items:baseline; background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 10px 10px 0; padding:11px 16px; margin:0 0 18px; font-size:14.5px; color:var(--ink)}
+.takeaway b{color:var(--indigo); white-space:nowrap; font-size:13px; letter-spacing:.02em}
+
+/* ---------- 表格 ---------- */
+.tbl{width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:13.5px; margin:0 0 16px}
+.tbl th{background:#f1f5f9; color:var(--ink); text-align:left; font-weight:700; padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+.tbl td{padding:10px 12px; border-bottom:1px solid #eef2f7; vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:nth-child(even){background:#fcfdfe}
+.tbl code{white-space:nowrap}
+.tbl.nowrap-1 td:first-child{white-space:nowrap}
+.tbl .c{text-align:center}
+@media (max-width:820px){.tbl{display:block; overflow-x:auto}}
+
+/* ---------- 图：窄屏横向滑动，不压缩 ---------- */
+figure.fig{margin:0 0 20px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 16px 10px}
+figure.fig svg{display:block; width:100%; height:auto}
+figcaption{font-size:12.5px; color:var(--muted); margin-top:10px; padding-top:10px; border-top:1px dashed var(--line)}
+figcaption b{color:var(--ink)}
+.figbox{overflow-x:auto}
+.figbox svg{min-width:760px}
+
+/* ---------- 页脚：来源与口径 ---------- */
+footer{margin-top:46px; padding:20px 0 64px; border-top:1px solid var(--line); font-size:13px; color:var(--muted)}
+footer a{color:var(--muted)}
+footer h4{color:var(--ink); font-size:13.5px; margin:16px 0 6px}
+footer h4:first-child{margin-top:0}
+footer ul{margin:0 0 10px; padding-left:20px}
+footer li{margin:0 0 3px}
+footer code{font-size:12.5px}
+
+/* ============================================================
+   页型样式 · 键值行（决策 / 手册 / 排障共用的版式）
+   一行 = 左侧小标签 .k + 右侧内容 .v；窄屏标签叠到内容上方
+   ============================================================ */
+.dec-status,.dec-gap,.dec-criteria,.dec-cost,.dec-evidence,.dec-revisit,
+.rb-precheck,.rb-step,.rb-rollback,.ts-symptom{
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+  padding:14px 18px; margin:0 0 16px;
+}
+.kv{display:flex; gap:14px; margin:0 0 9px; font-size:14px}
+.kv:last-child{margin-bottom:0}
+.kv > .k{flex:0 0 76px; font-size:12px; color:var(--faint); padding-top:3px}
+.kv > .v{flex:1; min-width:0; margin:0; color:var(--body)}
+.kv > .v > p:last-child,.kv > .v > ul:last-child,.kv > .v > ol:last-child{margin-bottom:0}
+.kv > .v > pre{margin-bottom:0}
+@media (max-width:640px){.kv{flex-direction:column; gap:2px} .kv > .k{flex:none}}
+
+/* ---------- 决策页（D1–D4）：状态 → 结论 → 缺口 → 判据 → 备选 → 代价 → 证据 → 重审 ---------- */
+.dec-status{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 16px; font-size:13.5px}
+.dec-status .st{max-width:100%; font-size:12px; font-weight:700; border-radius:999px; padding:1px 11px; border:1px solid var(--slate-line); background:var(--slate-bg); color:var(--slate)}
+.dec-status .st.is-decided{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+.dec-status .st.is-conditional{background:var(--amber-bg); color:var(--amber); border-color:var(--amber-line)}
+.dec-status .st.is-open{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.dec-status .meta{color:var(--muted)}
+.dec-verdict{background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 12px 12px 0; padding:14px 18px; margin:0 0 16px; font-size:15.5px; color:var(--ink); line-height:1.7}
+.dec-verdict b{color:var(--indigo)}
+.dec-verdict p:last-child{margin-bottom:0}
+.dec-gap{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.dec-gap .kv > .k{color:var(--amber); font-weight:700}
+.dec-criteria{border-left:4px solid var(--teal)}
+.dec-alt{margin:0 0 16px}                         /* 容器：内放 table.tbl */
+.dec-alt .tbl{margin-bottom:0}
+.dec-alt .tbl td.pick,.dec-alt .tbl th.pick{background:var(--teal-bg)}
+.dec-alt .tbl .fit{color:#047857; font-weight:700}
+.dec-alt .tbl .nofit{color:var(--rose); font-weight:700}
+.dec-cost{border-left:4px solid var(--rose); background:var(--rose-bg); border-color:var(--rose-line); border-left-color:var(--rose)}
+.dec-cost .kv > .k{color:var(--rose); font-weight:700}
+.dec-evidence{background:#fbfcfe; font-size:13.5px}
+.dec-revisit{border-left:4px solid var(--slate); background:#fbfcfe}
+.dec-revisit ul{margin:0; padding-left:20px}
+.dec-revisit li{margin:0 0 4px}
+
+/* ---------- 手册页：前置检查 → 步骤（做什么 / 期望输出 / 失败看哪）→ 回滚 ---------- */
+.rb-precheck{border-left:4px solid var(--indigo)}
+.rb-precheck ul{margin:0; padding-left:0; list-style:none}
+.rb-precheck li{position:relative; padding:2px 0 2px 24px; font-size:14px}
+.rb-precheck li::before{content:"☐"; position:absolute; left:2px; top:2px; color:var(--indigo)}
+.rb-steps{list-style:none; margin:0 0 16px; padding:0; counter-reset:rbstep}
+.rb-step{counter-increment:rbstep; padding:0; overflow:hidden}
+.rb-step > .rb-head{display:flex; align-items:baseline; gap:10px; padding:11px 18px; background:#fbfcfe; border-bottom:1px solid var(--line)}
+.rb-step > .rb-head::before{content:counter(rbstep); font-family:var(--mono); font-size:12.5px; font-weight:700; color:#fff; background:var(--indigo); border-radius:6px; padding:0 8px; flex:none}
+.rb-step > .rb-head h3{margin:0; font-size:15.5px; color:var(--ink)}
+.rb-step > .rb-body{padding:12px 18px 8px}
+.rb-do > .k{color:var(--indigo)}
+.rb-expect > .k{color:#047857}
+.rb-fail > .k{color:var(--rose)}
+.rb-rollback{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.rb-rollback h3,.rb-rollback h4{margin:0 0 8px; font-size:15px; color:var(--ink)}
+
+/* ---------- 排障页：症状索引表 → 逐个症状（现象 / 原因 / 检查命令 / 处置）---------- */
+.ts-index{margin:0 0 20px}                        /* 容器：内放 table.tbl，首列放指向 #症状 id 的页内锚点 */
+.ts-index .tbl{margin-bottom:0}
+.ts-index .tbl td:first-child{white-space:nowrap}
+.ts-symptom{scroll-margin-top:16px; border-left:4px solid var(--rose)}
+.ts-symptom > h3{margin:0 0 10px; font-size:16px; color:var(--ink)}
+.ts-phenom > .k{color:var(--rose)}
+.ts-cause > .k{color:var(--amber)}
+.ts-check > .k{color:var(--indigo)}
+.ts-fix > .k{color:#047857}
+
+@media print{.sec{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">机制</p>
+    <h1>多网卡 Pod 的回包：由哪张路由表、哪条默认路由决定出口</h1>
+    <p class="sub">Pod 有两块以上网卡时，回包要选一个出口。读完这一页，你能说清内核怎么选表、选错时官方写了什么没写什么、Spiderpool 怎么把表分开，以及相关配置项各管什么。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>回包走哪块网卡，取决于哪张路由表被选中、表里的默认路由归谁。多网卡场景下，Spiderpool 文档称主路由表里通常生成不出两条默认路由，它的 coordinator 插件已解决这个问题；文档示例里的做法是按源地址分表，每块网卡有自己的表，表里放自己的默认路由。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次。这里只先给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">路由表</span>按目的地址查的转发表</h3>
+        <p>内核里不止一张：local、main、default 是默认就有的三张，管理员还可以再加。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">默认路由</span>没有更具体路由时走的那条</h3>
+        <p>目的地址在表里找不到更具体的条目时，包就按它走。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">策略路由</span>先按规则选表</h3>
+        <p>用 ip rule 写规则：满足条件的包，去查指定的那张路由表，而不是只查 main。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">fwmark</span>给包打的标记</h3>
+        <p>内核里给包附带的一个数值标记，可以作为规则的匹配条件。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">rp_filter</span>收包时的源地址校验</h3>
+        <p>内核收到包时，检查「如果要回复这个源地址，会不会走收到包的这块网卡」，不符合就按设定处理。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">coordinator</span>Spiderpool 的路由协调插件</h3>
+        <p>Spiderpool 里负责多网卡路由的插件。以下提到它的地方，都是 Spiderpool 的做法。</p>
+      </div>
+    </div>
+    <p>六个词够用了。先看缺口在哪。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>问题从哪来：回包要选出口，默认路由却通常只能有一条（Spiderpool 文档称）</h2>
+    <p class="lead">设想 Pod 有 eth0（集群网络）和 net1（接高速网络）两块网卡（两块是示例假设）。一个请求从 net1 进来，Pod 要回包，内核得替这个回包选出口。Spiderpool 文档说，多网卡场景下通常无法在主路由表里生成两条及以上默认路由。出口由哪张表选，先看内核是怎么选表的。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 330" role="img" aria-label="内核按优先级从小到大扫描规则：优先级 0 查 local 表；管理员可以加规则，例如按源地址选某块网卡自己的表；优先级 32766 查 main 表；优先级 32767 查 default 表，是空表。" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs>
+<text x="20" y="24" font-size="13" font-weight="700" fill="#64748b">内核查表的顺序（从上往下）</text>
+<rect x="20" y="40" width="480" height="48" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="36" y="70" font-size="14" font-weight="700" fill="#475569">优先级 0</text>
+<text x="140" y="70" font-size="13" fill="#334155">查 local 表</text>
+<line x1="260" y1="90" x2="260" y2="108" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="20" y="110" width="480" height="62" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8" stroke-dasharray="6 4"/>
+<text x="36" y="136" font-size="14" font-weight="700" fill="#0d9488">管理员加的规则（示例）</text>
+<text x="36" y="158" font-size="13" fill="#334155">from 某块网卡的源地址 → 查这块网卡自己的表</text>
+<line x1="260" y1="174" x2="260" y2="192" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="20" y="194" width="480" height="48" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+<text x="36" y="224" font-size="14" font-weight="700" fill="#4f46e5">优先级 32766</text>
+<text x="170" y="224" font-size="13" fill="#334155">查 main 表（所有非策略路由的普通路由）</text>
+<line x1="260" y1="244" x2="260" y2="262" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="20" y="264" width="480" height="48" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="36" y="294" font-size="14" font-weight="700" fill="#475569">优先级 32767</text>
+<text x="170" y="294" font-size="13" fill="#334155">查 default 表（空表，保留给后处理）</text>
+<rect x="540" y="40" width="340" height="272" rx="12" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="558" y="70" font-size="14" font-weight="700" fill="#b45309">怎么读这张图</text>
+<text x="558" y="102" font-size="13" fill="#334155">数字越小越先被看。</text>
+<text x="558" y="130" font-size="13" fill="#334155">规则可以按源地址（from）、</text>
+<text x="558" y="152" font-size="13" fill="#334155">目的地址（to）、入接口（iif）、</text>
+<text x="558" y="174" font-size="13" fill="#334155">fwmark 等字段，指定去查哪张表。</text>
+<text x="558" y="210" font-size="13" fill="#334155">main 表那条规则可以被删除，</text>
+<text x="558" y="232" font-size="13" fill="#334155">也可以被管理员用别的规则覆盖。</text>
+<text x="558" y="268" font-size="12" fill="#64748b">虚线框是示意：规则和优先级数字由管理员定，</text>
+<text x="558" y="288" font-size="12" fill="#64748b">内核默认只有实线框那三条。</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>箭头是内核查规则的先后，从上到下。三条默认规则各查一张表：优先级 0 查 local，32766 查 main，32767 查 default；管理员加的规则可以插在前面，按源地址等条件把包导向另一张表。</figcaption>
+    </figure>
+    <p>规则能按源地址选表，这是修法的钥匙。先看不修会怎样。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">WITHOUT A FIX</p>
+    <h2>不修会怎样：严格模式的 rp_filter 默认丢掉入接口不对的包，回包走错之后的现象官方没写</h2>
+    <p class="lead">内核文档把 rp_filter 写成收包时的校验，它丢的是入站的包，不是回包本身。文档没有把它和「选错出口」连起来，这一层是本页的归纳。下面是文档写了的，和没写的。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>rp_filter 三个取值</h3>
+        <p>内核文档：取 0 表示不做源地址校验；取 1 是严格模式，取 2 是宽松模式，两者都是 RFC3704（反向路径校验的规范）定义的。接口上的实际取值，取 conf/all 与该接口两者的最大值。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>严格模式丢什么包</h3>
+        <p>严格模式下，包的入接口不是 FIB（内核的转发表）认定的最佳反向路径时，校验失败，失败的包默认被丢弃。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>宽松模式丢什么包</h3>
+        <p>宽松模式下，只有源地址在任何接口上都不可达时才校验失败。文档的「默认被丢弃」写在严格模式的条目里，宽松模式是否同样丢，原文没说。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>官方没写的两件事</h3>
+        <p>回包走了另一块网卡之后，在对端或本机表现成什么，官方没写；rp_filter 做反向路径查找时是否走策略路由规则、查哪些表，内核文档也没说。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">5</span>src_valid_mark</h3>
+        <p>取 0 时，反向路由查找不含包的 fwmark；取 1 时包含，让 rp_filter 在双向使用 fwmark 时仍能工作。缺省是 0。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">6</span>arp_filter 与 arp_ignore</h3>
+        <p>ARP 是 IPv4 里问「这个 IP 的 MAC 是多少」的报文。arp_filter、arp_announce、arp_ignore 控制内核怎么应答和发出 ARP，缺省都是 0。arp_filter 取 1 时，同一子网多块网卡各自的 ARP 是否应答，取决于内核是否会从该接口把被问 IP 的包路由出去，原文称这须配合基于源地址的路由。它们为何让同网段回包错位，文档没写。</p>
+      </div>
+    </div>
+    <p>文档写到的后果就这些：严格模式的入站校验，失败的包默认被丢。要让回复这个源地址的路径与入接口对得上，就得让每块网卡的回包去查对的表，修法做的就是这件事。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">THE FIX</p>
+    <h2>修法：Spiderpool 的 coordinator，文档示例里是按源地址分表</h2>
+    <p class="lead">以下是 Spiderpool 的做法。文档称 coordinator 已解决多默认路由的问题，但没说怎么解决；文档示例展示的是：规则能按源地址选表，就让来自某块网卡地址的回包，去查这块网卡自己的表。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>默认路由从池的网关来</h3>
+        <p>Spiderpool 文档称，池（IPAM 里的一段地址）配置了 <code>spec.gateway</code> 时，会为 Pod 生成基于该网关的默认路由。池上的 <code>spec.routes</code> 会被 Pod 创建时继承，每条必须同时有 dst 与 gw。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>网关与默认路由别重复配</h3>
+        <p>池配置了 gateway 时，不应在 routes 里再设默认路由；Pod 的 <code>ipam.spidernet.io/routes</code> 注解里，配了池网关或默认路由之后，也不应再给 Pod 配一条默认路由。原文用词是「避免」，不是「禁止」。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>示例：net1 的源地址有自己的表</h3>
+        <p>文档示例（Pod 有两块 underlay macvlan 网卡，即直接接物理网络的 macvlan 网卡）里，来自 net1 的流量命中一条按源地址的规则，查到存放 net1 默认路由、直连路由与自定义路由的表。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>示例：第一块网卡走主表</h3>
+        <p>同一个示例里，第一块网卡源地址的流量默认走主表；另有一条按 fwmark 的规则处理标记回包，与按源地址的策略表相互独立。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">5</span>各表只留自己的路由</h3>
+        <p>Spiderpool 文档称，多 underlay 网卡的 Pod 里，各策略表只保留本网卡的路由，不复制同步来的 K8s 路由与 hijack 路由（需经宿主转发的路由）。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">6</span>表号是示例，不是规则</h3>
+        <p>示例里的表号和 fwmark 值只是示例输出，文档没有给出「每块网卡一张表」「表号固定」这样的通用规则。coordinator 把配置的路由装进它所在接口的策略表。</p>
+      </div>
+    </div>
+    <p>分表之后，还有一批字段决定表里放什么、默认路由归谁。下面把 coordinator 的字段对一遍。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">FIELDS</p>
+    <h2>coordinator 的字段速查：默认值只写原文声明的</h2>
+    <p class="lead">以下是 Spiderpool v1.3 的字段。与默认路由、策略表直接相关的是 mode、tunePodRoutes、podDefaultRouteNIC、policyRoutes 和池的 gateway；其余是周边配置，列在这里是为了查表时不漏。默认值只写原文声明过的，两页写法不一致的不写。</p>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th>字段</th><th>作用</th><th>默认值</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>mode</td><td>取 auto、underlay、overlay；概念页另有 disable（不做任何事就退出）</td><td>auto</td></tr>
+        <tr><td>tunePodRoutes</td><td>Pod 挂多块网卡时，调整 Pod 的路由表</td><td>true（CRD 表格）</td></tr>
+        <tr><td>podDefaultRouteNIC</td><td>Pod 默认路由所在的网卡</td><td>三处写法不一致，不写</td></tr>
+        <tr><td>policyRoutes</td><td>装入 coordinator 所在接口策略表的静态路由，每条含 dst 与 gw</td><td>空</td></tr>
+        <tr><td>podRPFilter</td><td>设置 Pod 内的 rp_filter，取 0、1、2，建议 0</td><td>0</td></tr>
+        <tr><td>hostRuleTable</td><td>宿主上到达 Pod underlay IP 的路由所归的策略表号</td><td>500</td></tr>
+        <tr><td>hijackCIDR</td><td>需经宿主网络转发的 CIDR，例如 nodelocaldns 的地址（示例）</td><td>空（表格）</td></tr>
+        <tr><td>detectGateway</td><td>已标 DEPRECATED：Pod 创建时检测网关可达性</td><td>false</td></tr>
+        <tr><td>vethLinkAddress</td><td>CRD 页称用于为 veth0 配置链路本地地址，解决 istio 场景</td><td>类型与默认值两页不一致，不写</td></tr>
+        <tr><td>cleangateway</td><td>ippools 注解里的键，为 true 时不由池的 gateway 生成默认路由；官方称用了 Coordinator 就可以忽略它</td><td>false</td></tr>
+      </tbody>
+    </table>
+    <p>字段说完了。回到开头的问题，出了问题先看哪里，下面对一遍。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">WHERE TO LOOK</p>
+    <h2>对到现象上：回包出问题，先看这三处</h2>
+    <p class="lead">下表是按前面的机制推出的看法，不是定论。官方没写回包走错后的现象，所以这里写的是「先看哪里」，不是「看到什么就是什么」。</p>
+    <table class="tbl">
+      <thead>
+        <tr><th>你想确认</th><th>先看</th><th>因为</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>默认路由到底归哪块网卡</td><td>podDefaultRouteNIC 与池的 gateway</td><td>池配了 gateway 会生成默认路由；podDefaultRouteNIC 是 Pod 默认路由所在的网卡</td></tr>
+        <tr><td>来自某块网卡的包，回包会不会回同一块</td><td>有没有按源地址的规则与对应的表</td><td>规则能按 from 选表，coordinator 把路由装进所在接口的策略表</td></tr>
+        <tr><td>Pod 里收包被丢，怀疑反向路径校验</td><td>Pod 内 rp_filter 的实际取值</td><td>严格模式下入接口不是最佳反向路径的包默认被丢；Spiderpool 建议 podRPFilter 设 0</td></tr>
+      </tbody>
+    </table>
+    <p>配之前最该问自己的三件事：默认路由要归哪块网卡；各块网卡要不要各有一张按源地址的表；Pod 内的 rp_filter 要不要放宽。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>依据取自官方原文：Linux 内核文档的 ip-sysctl 页（页面标题显示 7.4.0-rc4）、iproute2 的 ip-rule(8) 手册页（取自上游 2024-06-14）、Spiderpool 文档站 v1.3 的 coordinator 概念页、reference 的 crd-spidercoordinator 页、usage 的 route 与 spider-ippool 页，抓取于 2026-11-30。Spiderpool 页面只在网址里有 v1.3，正文提示不是最新版本，本页不外推到更新的版本。</li>
+        <li>「main 表放不下两条默认路由」只有 Spiderpool 的一句「通常无法生成两条及以上」，没有给原因；内核与 iproute2 文档没有这句话。回包走错出口之后的现象、rp_filter 的反向查找是否走策略路由、src_valid_mark 与 arp_* 为何让同网段回包错位，官方都没写，本页只写到官方写到的地方。</li>
+        <li>示例里的表号、fwmark 值不是规则；podDefaultRouteNIC 的默认值三处写法不一致（coordinator 页正文写 0、字段表写空、CRD 页写按 underlay 与 overlay 区分的网卡名）、vethLinkAddress 的类型与默认值两页不一致，本页不写；hostRPFilter 只在示例里出现，没有说明，本页不涉及。</li>
+        <li>「先认六个词」里路由表、默认路由、策略路由、fwmark、rp_filter 的一句话是通用定义，不逐字出自上述出处；图是示意，虚线框里的规则是管理员加的示例。「不修会怎样」把 rp_filter 的入站校验接在出口选择之后、「修法」把示例读作 coordinator 的做法，是本页的归纳：官方只说 Coordinator 已解决多默认路由，示例展示按源地址分表，没有把两者说成同一件事；「对到现象上」一节同样是归纳，不是出处里的原话。</li>
+        <li>池选择、固定 IP、冲突检测不在本页；Spiderpool 以外的 CNI 如何处理多网卡回包本页未研究。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
+</main>
+</body>
+</html>
