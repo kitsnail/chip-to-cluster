@@ -589,5 +589,78 @@ class NotFoundCopy(unittest.TestCase):
         self.assertIn('href="/"', build.render('404'))
 
 
+class Favicon(unittest.TestCase):
+    """每页恰好一个 rel="icon"，且是 data: 的 SVG（不发起请求，不产生控制台 404）。"""
+
+    LINK = re.compile(r'<link\s[^>]*rel="icon"[^>]*>', re.I)
+
+    def test_every_real_page_has_exactly_one_icon_link(self):
+        for name in build.PAGES:
+            with self.subTest(name):
+                out = build.render(name)
+                links = self.LINK.findall(out)
+                self.assertEqual(len(links), 1, links)
+
+    def test_icon_is_inline_svg_data_uri(self):
+        for name in build.PAGES:
+            with self.subTest(name):
+                link = self.LINK.findall(build.render(name))[0]
+                m = re.search(r'href="([^"]*)"', link)
+                self.assertTrue(m and m.group(1).startswith('data:image/svg+xml,'), link)
+
+    def test_icon_data_uri_has_no_unencoded_delimiters(self):
+        for name in build.PAGES:
+            with self.subTest(name):
+                href = re.search(r'href="([^"]*)"', self.LINK.findall(build.render(name))[0]).group(1)
+                payload = href[len('data:image/svg+xml,'):]
+                for ch in '#<>"':
+                    self.assertNotIn(ch, payload)
+
+    def test_icon_is_guarded_as_self_contained(self):
+        self.assertEqual(build.find_violations(build.render('404')), [])
+
+
+class SecurityHeaders(unittest.TestCase):
+    """src/_headers 原样复制到输出目录，且含四个安全响应头；它不是页面，不进 HTML 守卫。"""
+
+    NAMES = ('X-Content-Type-Options', 'Referrer-Policy', 'X-Frame-Options', 'Content-Security-Policy')
+
+    def _build_to(self, outdir):
+        build.main(['--out', str(outdir)])
+
+    def test_headers_file_is_copied_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._build_to(tmp)
+            copied = pathlib.Path(tmp, '_headers').read_bytes()
+        self.assertEqual(copied, (REPO / 'src' / '_headers').read_bytes())
+
+    def test_headers_file_has_the_four_security_headers_on_all_paths(self):
+        text = (REPO / 'src' / '_headers').read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('/*\n'), 'rules must start with the /* block')
+        for name in self.NAMES:
+            with self.subTest(name):
+                self.assertRegex(text, r'(?m)^  ' + re.escape(name) + r': ')
+
+    def test_headers_file_is_within_cloudflare_limits(self):
+        lines = (REPO / 'src' / '_headers').read_text(encoding='utf-8').splitlines()
+        rules = [ln for ln in lines if ln and not ln.startswith(' ')]
+        self.assertLessEqual(len(rules), 100)  # 官方：最多 100 条规则（Headers 页，dateModified 2026-11-12）
+        for line in lines:
+            self.assertLessEqual(len(line), 2000)
+
+    def test_headers_is_not_treated_as_a_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._build_to(tmp)
+            names = sorted(p.name for p in pathlib.Path(tmp).iterdir())
+        self.assertIn('_headers', names)
+        self.assertFalse(any(n == '_headers.html' for n in names))
+        self.assertFalse(any(n.endswith('.html') and n.startswith('_') for n in names))
+
+    def test_headers_is_copied_when_building_a_subset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build.main(['--out', tmp, '404'])
+            self.assertTrue(pathlib.Path(tmp, '_headers').is_file())
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
