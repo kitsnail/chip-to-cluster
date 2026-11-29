@@ -1,6 +1,6 @@
 # 0004 新设「知识点」区收零散话题，先落脚、后挂接，网址不带分类
 
-- 状态：Accepted
+- 状态：Superseded by 0007-site-as-a-growing-tree.md（部分：归类的事实来源由目录页改为 PAGES；其余仍有效）
 - 日期：2026-11-29
 - 决策人：kitsnail
 

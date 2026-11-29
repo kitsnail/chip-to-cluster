@@ -32,22 +32,22 @@
     <p class="label">DECISIONS</p>
     <h2>四个决定，各一行结论</h2>
     <div class="declist">
-      <div class="card">
+      <div class="card" id="d1">
         <h3><span class="dc">D1</span>第一块网卡怎么接</h3>
         <p class="dep"><b>前提</b>　Pod 总得先有一块网卡。</p>
         <p>集群内互通够用，选 overlay；Pod IP 要被集群外直接路由等需求出现时，选 underlay。<a class="more" href="10-d1-primary-cni.html">D1 判据与代价</a></p>
       </div>
-      <div class="card d2">
+      <div class="card d2" id="d2">
         <h3><span class="dc">D2</span>要不要附加网卡，加哪一种</h3>
         <p class="dep"><b>前提</b>　D1 已定。</p>
         <p>RDMA 计算流量用附加网卡承接；SR-IOV VF、macvlan、host-device 等方式的取舍见 D2 页；SR-IOV 本身是什么，见知识点 <a href="note-sriov.html">SR-IOV</a>。<a class="more" href="11-d2-secondary-nic.html">D2 判据与代价</a></p>
       </div>
-      <div class="card d3">
+      <div class="card d3" id="d3">
         <h3><span class="dc">D3</span>地址从哪来</h3>
         <p class="dep"><b>前提</b>　D2 选了「加」。</p>
         <p>地址要落在指定网段，或要 StatefulSet 重建后复用原 IP，需明确地址来源；其余取舍见 D3 页。<a class="more" href="12-d3-addressing.html">D3 判据与代价</a></p>
       </div>
-      <div class="card d4">
+      <div class="card d4" id="d4">
         <h3><span class="dc">D4</span>回包走哪条路，默认路由归谁</h3>
         <p class="dep"><b>前提</b>　D2 选了「加」。</p>
         <p>策略路由按源地址分表，默认路由显式归属某一块网卡。<a class="more" href="13-d4-routing.html">D4 判据与代价</a></p>
@@ -71,7 +71,7 @@
   </div>
 </section>
 
-<section class="sec">
+<section class="sec" id="accept">
   <div class="wrap">
     <p class="label">ACCEPTANCE</p>
     <h2>验收关：全配好了，为什么还可能出问题</h2>
