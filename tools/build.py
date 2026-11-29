@@ -190,7 +190,10 @@ def _split_cells(line):
 
 
 def _pending_rows(text):
-    """表头含「核对」列的 Markdown 表：返回 [(行号, 核对列单元格)]，只看该列；没有核对列的表不计。"""
+    """表头含「核对」列的 Markdown 表：返回 [(行号, 核对列单元格)]，只看该列；没有核对列的表不计。
+
+    行里缺这一列时按空单元格返回（空格等于没核对，由调用方判定）。
+    """
     rows, lines = [], text.splitlines()
     i = 0
     while i < len(lines):
@@ -206,8 +209,7 @@ def _pending_rows(text):
         while i < len(lines) and lines[i].lstrip().startswith('|'):
             cells = _split_cells(lines[i])
             if not all(re.fullmatch(r':?-+:?', c) for c in cells if c):
-                if col < len(cells):
-                    rows.append((i + 1, cells[col]))
+                rows.append((i + 1, cells[col] if col < len(cells) else ''))
             i += 1
     return rows
 
@@ -216,15 +218,16 @@ def check_research(pages, research_docs):
     """检查叶页的研究总结，返回问题列表；空列表表示通过（ADR-0010，#41）。
 
     规则：每个 role == 'leaf' 的页面，必须被某份研究总结的「支撑页面」行列出；
-    被它引用的研究总结，若「核对」列仍含「待核」，则对该叶报错并指出文件与页名。
+    被它引用的研究总结，若「核对」列仍含「待核」或为空（空格等于没核对），则对该叶报错并指出文件与页名。
     干、根、辅助页不适用。research_docs 为 {文件名: 文本}，文件名只用于报错提示。
     """
     supported = {name: _supported_pages(text) for name, text in research_docs.items()}
     pending = {}
     for fname, text in research_docs.items():
-        bad = [ln for ln, cell in _pending_rows(text) if '待核' in cell]
-        if bad:
-            pending[fname] = bad
+        pend = [ln for ln, cell in _pending_rows(text) if '待核' in cell]
+        empty = [ln for ln, cell in _pending_rows(text) if not cell.strip()]
+        if pend or empty:
+            pending[fname] = (pend, empty)
     problems = []
     for name, pg in pages.items():
         if pg.role != 'leaf':
@@ -235,8 +238,13 @@ def check_research(pages, research_docs):
             continue
         for f in docs:
             if f in pending:
-                lines = '、'.join(str(n) for n in pending[f])
-                problems.append(f'{name}: 研究总结 {f} 的「核对」列仍有「待核」（第 {lines} 行）')
+                pend, empty = pending[f]
+                if pend:
+                    lines = '、'.join(str(n) for n in pend)
+                    problems.append(f'{name}: 研究总结 {f} 的「核对」列仍有「待核」（第 {lines} 行）')
+                if empty:
+                    lines = '、'.join(str(n) for n in empty)
+                    problems.append(f'{name}: 研究总结 {f} 的「核对」列为空（第 {lines} 行），空格等于没核对')
     return problems
 
 
