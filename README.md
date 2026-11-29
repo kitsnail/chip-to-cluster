@@ -13,7 +13,7 @@ npm run build                          # src/ → public/
 python3 -m http.server -d public 8000  # 预览 http://localhost:8000
 ```
 
-构建逐字节可复现：不写时间戳，不依赖遍历顺序。其余命令、仓库地图与写作规则见 [AGENTS.md](AGENTS.md)，
+构建逐字节可复现：不写时间戳，不依赖遍历顺序。`sitemap.xml` 同样由构建从页面登记处 `PAGES` 生成，不手写，不含辅助页。其余命令、仓库地图与写作规则见 [AGENTS.md](AGENTS.md)，
 参与方式见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 部署

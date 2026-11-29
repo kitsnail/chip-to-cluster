@@ -7,6 +7,10 @@
 请用 [勘误表单](https://github.com/kitsnail/chip-to-cluster/issues/new?template=erratum.yml) 开 issue，写明页面、哪句话不对、你的依据或出处。
 本站的论断都要有出处，没有出处的指正我会先去核实，核实后才会修改。
 
+## 报告安全问题
+
+请不要用公开 issue 报告安全问题，改用 [SECURITY.md](SECURITY.md) 中的私密漏洞报告渠道。
+
 ## 想改内容或提建议
 
 请先开 issue 讨论，再动手。本站的口径很严（数字须带来源实测、论断不超出证据、通用性、

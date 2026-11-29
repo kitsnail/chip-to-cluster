@@ -20,6 +20,7 @@ import pathlib
 import re
 from collections import namedtuple
 from html.parser import HTMLParser
+from xml.sax.saxutils import escape as xml_escape
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / 'src'
@@ -409,6 +410,25 @@ def render(name):
     return out
 
 
+SITEMAP_NS = 'http://www.sitemaps.org/schemas/sitemap/0.9'
+
+
+def sitemap_xml(pages):
+    """sitemap.xml 全文：所有非辅助页，顺序即登记顺序。只写 loc，不写时间戳，逐字节可复现。
+
+    入口页是 SITE_URL + '/'，其余是 SITE_URL + '/' + 页名（不带 .html，与线上规范 URL 一致）。
+    sitemap 不是 HTML 页，不经自包含守卫。
+    """
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', f'<urlset xmlns="{SITEMAP_NS}">']
+    for name, pg in pages.items():
+        if pg.role == 'aux':
+            continue
+        path = '/' if pg.role == 'root' else f'/{name}'
+        lines.append(f'  <url><loc>{xml_escape(SITE_URL + path)}</loc></url>')
+    lines.append('</urlset>')
+    return '\n'.join(lines) + '\n'
+
+
 def main(argv):
     outdir = DEFAULT_OUT
     names, i = [], 0
@@ -444,6 +464,11 @@ def main(argv):
     # 响应头规则：原样复制，与页面一样逐字节可复现。不做任何改写。
     with open(SRC / '_headers', 'rb') as f:
         (outdir / '_headers').write_bytes(f.read())
+    # sitemap 只依赖登记处，与页面集合无关，每次都写到输出目录
+    sm = sitemap_xml(PAGES)
+    with open(outdir / 'sitemap.xml', 'w', encoding='utf-8', newline='') as f:
+        f.write(sm)
+    print(f'sitemap.xml  {len(sm.encode("utf-8"))} B')
 
 
 if __name__ == '__main__':
