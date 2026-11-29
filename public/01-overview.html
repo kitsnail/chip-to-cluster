@@ -302,7 +302,28 @@ footer code{font-size:12.5px}
   <div class="wrap">
     <p class="label">ACCEPTANCE</p>
     <h2>验收关：全配好了，为什么还可能出问题</h2>
-    <p class="lead">四类静默降级各自从哪个决定的缺口里长出来，见图；“拓扑分级不达标”涉及的直达机制，见知识点 <a href="note-gdr.html">GPUDirect RDMA</a>；验收时遇到“带宽低于预期”，先弄清手里的性能数字测的是什么，见知识点 <a href="note-pod-network-perf.html">Pod 网络的性能数字</a>。</p>
+    <p class="lead">D1 到 D4 配好后，仍可能出现四类静默降级。读图之前，先认其中三类用到的词：GID、rail，以及 PCP 与 DSCP；四类各自从哪个决定的缺口里长出来，见图。“拓扑分级不达标”涉及的直达机制，见知识点 <a href="note-gdr.html">GPUDirect RDMA</a>；验收时遇到“带宽低于预期”，先弄清手里的性能数字测的是什么，见知识点 <a href="note-pod-network-perf.html">Pod 网络的性能数字</a>。</p>
+    <p>下面三张卡里的「错了表现」只来自社区材料，官方文档没有逐字表述，见页脚。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">GID</span>RoCE 端口上的地址表项</h3>
+        <p><b>是什么：</b>RoCE 端口有一张 GID 表。端口所在的以太网设备每配一个 IP，表里就多一对表项，值相同，类型分 RoCE v1 与 v2；一项含 GID 值、类型、所属网络设备。IPv4 地址也会进 GID，格式是 IPv6 的（IPv4-mapped）。</p>
+        <p><b>出现在哪：</b>连接型 QP（RDMA 通信的一端）建立连接时，要按索引指定源 GID，该索引上的类型决定 QP 的 RoCE 类型；用 RDMA_CM 建连的应用由它代为选择。sysfs 里可以按索引逐项读到值、类型和所属网络设备，路径见页脚。下图的第 1 类，来自 D2、D3。</p>
+        <p><b>错了表现：</b>GID 索引取错时，连通性时好时坏。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">PCP 与 DSCP</span>报文上的两个优先级标记</h3>
+        <p><b>是什么：</b>PCP 是 802.1q 头里 VLAN 标签的 3 位优先级字段；DSCP 是 IP 头里 DS 字段的 6 位。NVIDIA 手册的强制 DSCP 一节写：ToS 字段 8 位、DSCP 6 位，设 DSCP 值 X，要把 ToS 设成 X×4。</p>
+        <p><b>出现在哪：</b>下图的第 2 类，来自 D2；卡片里写了 PCP、DSCP 各由谁写。</p>
+        <p><b>错了表现：</b>优先级未生效时，带宽低于预期。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">rail</span>每节点上一块计算网卡所连的那张网</h3>
+        <p><b>是什么：</b>本页里，节点上一块计算网卡连同它接入的计算网络算一个 rail，一个节点有 R 个；上文终态图里的 net1 到 netR，每块对应一个 rail。</p>
+        <p><b>出现在哪：</b>每个 rail 的 VF 与哪块 GPU 配对，是下图的第 3 类，来自 D2。</p>
+        <p><b>错了表现：</b>VF 与 GPU 错位时，GPU 走了非本地的 rail。</p>
+      </div>
+    </div>
     <figure class="fig">
       <div class="figbox">
 <!--FIG3:begin-->
@@ -323,6 +344,8 @@ footer code{font-size:12.5px}
         <li>D4：main 路由表一般放不下两条默认路由、策略路由按网卡分表，取自 Spiderpool v1.3；Spiderpool 的地址池带网关时会生成一条默认路由，这是它自己的行为，本页不展开。</li>
         <li>R × T 与「每个 rail 单独请求一块附加网卡」取自某 SR-IOV RoCE 项目交付材料的设计（每租户一个 VLAN、每 rail 一个子网），已改写成参数，是示例假设。</li>
         <li>验收关的四类取自同一份材料对静默降级的归纳，依据是社区实测、NCCL 与驱动源码阅读，不是官方逐字规则；该材料共列六个坑，另两个（IOMMU 参数、MTU 被重置）未取，四类是挑选，不是全集。「来自哪个决定」是本文的对应。优先级：PCP 是 VF 的字段，DSCP 由应用写，队列、PFC、ECN 在宿主机和交换机侧；「优先级落到默认队列导致带宽下降」与「GID 随其所在 netns 走」，上游都标为推断，官方文档没有逐字表述，本页不陈述。GID 取错的现象，一份材料记为「连通性时好时坏」，另一份记为「连不通，或时通时断」，本页取前者；优先级未生效的具体表现各有说法，本页只写「带宽低于预期」，不放性能数字。</li>
+        <li>验收关前的词卡，GID 与 PCP 取自 NVIDIA MLNX_OFED 手册的 RoCE 页（网址里为 24.01）与内核 sysfs-class-infiniband，DSCP 取自 RFC 2474（1998 年文本）与同一手册页。sysfs 路径是 <code>/sys/class/infiniband/&lt;设备&gt;/ports/&lt;端口&gt;/gids/&lt;索引&gt;</code>，同一端口目录下的 <code>gid_attrs/ndevs</code>、<code>gid_attrs/types</code> 给出所属网络设备与类型。QP 的用法在手册里写作「QP 从 INIT 改到 RTR 时」，只限连接型（RC/UC）QP，卡里写成「建立连接时」；「QP 是 RDMA 通信的一端」是通用说法，不出自手册。「PCP 即 VLAN 标签的 3 位优先级字段」是合并两处原文所得：手册说 VLAN 帧带 3 位优先级字段，并有小节标题「PCP in 802.1q Headers」；手册另有两处把 PCP 写作 Port Control Protocol，本页不取。X×4 的换算出现在手册讲强制 DSCP 的一节，它与 RDMA_CM 的 ToS 路径是否同一条，手册没说。「错了表现」三句来自验收关四类那一条所说的社区材料，官方文档没有逐字表述。</li>
+        <li>rail 是本页的用法。本次取用的官方原文没有给 rail 下定义，其中只有 NVIDIA DGX SuperPOD H100 参考架构（InfiniBand 计算网）写到「rail 对齐」，本页没有引用它的拓扑数字，只用来说明该词的出处，不据此论断。R 个 rail、每个 rail 一块附加网卡是示例假设。</li>
         <li>起点把“训练 Pod 持续做集合通信、计算流量采用 RoCE”列为本文场景设定；“网卡、地址、路由”是本文的组织框架，均非上游逐字表述。上游以 RoCE 为主，InfiniBand 不在本页论断范围内。</li>
       </ul>
     </footer>
