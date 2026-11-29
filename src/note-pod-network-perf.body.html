@@ -1,0 +1,268 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">口径</p>
+    <h1>Pod 网络的性能数字：单位、口径、配置三关都过，才能并列</h1>
+    <p class="sub">官方页面里的性能数字常常并排放着。读完这一页，你能说清一个数字测的是什么、用什么口径报的、在什么配置下测的，也能分辨表里不是数的格子。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>一个性能数字背后有三样东西：单位与测的是什么、时延的口径、测量配置。三样里有一样对不上，两个数字就不能并列，也就是不能放进同一张表里比大小；原页面没写清的地方，引用时也不能替它补。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次。这里只先给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">吞吐</span>单位时间传了多少数据</h3>
+        <p>iperf3 这类工具报的带宽，单位 Gbits/sec；Spiderpool 页里 -P 取 1、2、4（原页称线程数）。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">TCP_RR</span>数来回的次数</h3>
+        <p>一条连接上发一个小请求、等一个小响应，数每秒来回多少次，单位 rps。Cilium 页称它主要反映时延，不是带宽。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">时延</span>一个来回要多少微秒</h3>
+        <p>sockperf 这类工具报的 usec（微秒）。报的是平均值，还是 p99 这样的分位，要看出处写没写。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">busbw</span>NCCL 测试的总线带宽</h3>
+        <p>NCCL tests 报两种带宽：algbw 是数据量除以耗时，busbw 在它上面乘一个校正系数，用来和硬件峰值比较。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">线速</span>链路标称的最大速率</h3>
+        <p>网卡与链路标称的速率，如 10 Gbit/s。实测的吞吐最多接近它，不会超过它。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">并列</span>能放进同一张表比大小</h3>
+        <p>本页的枢纽：单位、口径、配置三关都对上，两个数字才算并列；有一关对不上，只能各自引用。</p>
+      </div>
+    </div>
+    <p>六个词够用了。先看一个数字要过哪三关。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>问题从哪来：官方页面把数字并排摆着，可并列之前要先过三关</h2>
+    <p class="lead">Spiderpool 的网络 IO 页把 Calico、Cilium、Spiderpool 的跨节点时延排成一张表；Cilium 的基准页另有一套 100Gbit/s 链路上的结果；NCCL tests 的说明页用 GB/s 报带宽。这些数字是各页自己报的，并排看时，读者只看到数字本身。一个数字想和另一个并列，要先过下图的三关，下文按这三关逐个看。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 320" role="img" aria-label="一个性能数字要过三关才能并列：关一，单位与测的是什么；关二，时延的取值与目的地；关三，测量配置。三关都过，才能与另一个数字并列；缺一关，只能各自引用。" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs>
+<text x="20" y="24" font-size="13" font-weight="700" fill="#64748b">一个数字要过的三关（示意）</text>
+<rect x="20" y="110" width="150" height="100" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="38" y="150" font-size="14" font-weight="700" fill="#475569">一个性能数字</text>
+<text x="38" y="174" font-size="12" fill="#334155">想和另一个并列</text>
+<line x1="172" y1="160" x2="220" y2="160" stroke="#64748b" stroke-width="2"/>
+<line x1="220" y1="70" x2="220" y2="250" stroke="#64748b" stroke-width="2"/>
+<line x1="220" y1="70" x2="258" y2="70" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="220" y1="160" x2="258" y2="160" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="220" y1="250" x2="258" y2="250" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="260" y="40" width="440" height="60" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+<text x="276" y="66" font-size="14" font-weight="700" fill="#4f46e5">关一：单位与测的是什么</text>
+<text x="276" y="88" font-size="13" fill="#334155">吞吐还是次数？Gbits/sec、GB/s 还是 rps？</text>
+<rect x="260" y="130" width="440" height="60" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="276" y="156" font-size="14" font-weight="700" fill="#0d9488">关二：时延的取值与目的地</text>
+<text x="276" y="178" font-size="13" fill="#334155">取平均还是分位？访问 Pod IP 还是 cluster IP？</text>
+<rect x="260" y="220" width="440" height="60" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="276" y="246" font-size="14" font-weight="700" fill="#b45309">关三：测量配置</text>
+<text x="276" y="268" font-size="13" fill="#334155">链路、节点、内核、被测版本、重复次数、并发数</text>
+<line x1="702" y1="70" x2="742" y2="70" stroke="#64748b" stroke-width="2"/>
+<line x1="702" y1="160" x2="742" y2="160" stroke="#64748b" stroke-width="2"/>
+<line x1="702" y1="250" x2="742" y2="250" stroke="#64748b" stroke-width="2"/>
+<line x1="742" y1="70" x2="742" y2="250" stroke="#64748b" stroke-width="2"/>
+<line x1="742" y1="160" x2="770" y2="160" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="772" y="120" width="108" height="80" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8"/>
+<text x="790" y="156" font-size="14" font-weight="700" fill="#0d9488">可以并列</text>
+<text x="790" y="178" font-size="12" fill="#334155">三关都过</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>左边的数字要过中间三关，三关都要看，下文按这个顺序逐个讲；三关的出口汇到右边，三关全过才能并列，缺任何一关，这个数字只能各自引用。三关与并列的判据是本页的整理。</figcaption>
+    </figure>
+    <p>先过第一关：两个数字的单位，以及它们测的是不是同一回事。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">GATE 1</p>
+    <h2>关一：先问单位，再问它测的是吞吐还是次数</h2>
+    <p class="lead">单位和指标在页面之间并不统一。下表把本页用到的几个来源并排列出：每个数字用什么单位报，测的是什么。</p>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th>来源与指标</th><th>单位</th><th>测的是什么</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Spiderpool 网络 IO 页 · iperf3</td><td>Gbits/sec</td><td>带宽，-P 取 1、2、4（原页称线程数）</td></tr>
+        <tr><td>Spiderpool 网络 IO 页 · netperf TCP_RR</td><td>rps（表头写 Throughput (rps)）</td><td>请求响应的次数；正文称「吞吐量」</td></tr>
+        <tr><td>Spiderpool 网络 IO 页 · sockperf</td><td>usec</td><td>时延，取值见关二</td></tr>
+        <tr><td>Cilium 基准页 · netperf 的吞吐</td><td>数据在图里</td><td>单连接的最大传输速率，以及 32 条累计连接的总速率</td></tr>
+        <tr><td>nccl-tests 说明页 · algbw、busbw</td><td>GB/s</td><td>集合通信的算法带宽（数据量除以耗时）与总线带宽</td></tr>
+      </tbody>
+    </table>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>Gbit/s 与 GB/s 别直接并列</h3>
+        <p>iperf3 报 Gbits/sec，NCCL tests 报 GB/s。1 字节等于 8 位，两个单位差 8 倍。本页不做换算，每个数字原样带着自己的单位。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>同一个「吞吐」，可能不是同一回事</h3>
+        <p>Spiderpool 页把 TCP_RR 的结果列叫 Throughput，单位却是 rps，是来回的次数；Cilium 页的吞吐是传输速率。看到「吞吐」先看单位和工具。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>busbw 不是裸链路带宽</h3>
+        <p>busbw 是 algbw 乘上一个校正系数，AllReduce 是 2(n-1)/n，n 是参与的 rank 数。设计目的是和硬件峰值比较、不随 rank 数变。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>「节点到节点」是原页单列的一行</h3>
+        <p>Spiderpool 页的时延、TCP_RR、iperf3 三类表里各有一行节点到节点，原页没说明它的配置。本页把它当参照行，不当某个 CNI 的成绩。</p>
+      </div>
+    </div>
+    <p>单位和测的东西对上了，还要过第二关：时延数字是按什么取的、对着哪个目的地测的。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">GATE 2</p>
+    <h2>关二：时延数字要带上取值方式与目的地</h2>
+    <p class="lead">次数和带宽各有各的单位，时延又是另一种口径。Spiderpool 页的 usec 是怎么来的，页面没有交代全。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>usec 没写取值</h3>
+        <p>时延用 sockperf pp --tcp 测，-t 取 30，单位 usec。页面没说这是平均值还是某个分位，也没解释 -t 30 的含义。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>同一个对象，两张表的数字可以不同</h3>
+        <p>Calico 访问 Pod IP 是 51.3 usec，访问 cluster IP 是 51.9；Cilium 是 29.1 与 30.2。节点到节点则两张表相同，都是 32.2。引用时要带上是哪张表。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>次数、带宽、时延，不能互相代替</h3>
+        <p>Cilium 页自述：TCP_RR 主要衡量时延与转发一个小包往返的效率，每秒次数高的配置，时延也更低。NCCL tests 页说小尺寸看时间（时延），大尺寸看带宽。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>参照行的数字也要问来历</h3>
+        <p>节点到节点是 32.2 usec，原页没有解释它的配置。本页不拿它和 Pod 的数字比大小。</p>
+      </div>
+    </div>
+    <p>单位、口径问过了，最后一关是配置：三个来源的环境各不相同。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">GATE 3</p>
+    <h2>关三：三个来源的测量配置各不相同，没有一个能直接对到另一个上</h2>
+    <p class="lead">单位和口径核过之后，再看数字是在什么环境下测的。下表把三个来源的环境放在一起：链路、内核、被测版本都对不上，IO 页与 IPAM 页的节点规格也不同。</p>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th>配置项</th><th>Spiderpool 网络 IO 页</th><th>Cilium 基准页</th><th>Spiderpool IPAM 页（IPAM：给 Pod 分地址）</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>测什么</td><td>时延、TCP_RR、iperf3 带宽、redis</td><td>netperf 的吞吐、请求响应、连接率</td><td>1000 个 Pod 从创建到 Running 的耗时</td></tr>
+        <tr><td>链路与网卡</td><td>10 Gbit/s 接口，ConnectX-5</td><td>100Gbit/s 背靠背（两台机器的网卡直连），Intel E810-CQDA2</td><td>页面没写</td></tr>
+        <tr><td>节点</td><td>两台裸机，各 56C 125Gi</td><td>两台裸机</td><td>10 个节点，各 3C 8Gi</td></tr>
+        <tr><td>内核</td><td>6.2.0-35-generic</td><td>Linux 5.10 LTS</td><td>5.15.0-33-generic</td></tr>
+        <tr><td>被测版本</td><td>Spiderpool v0.8.0、Calico v3.26.1、Cilium v1.14.3</td><td>Cilium 1.9.6、Calico 3.17.3（页面标题是 Cilium 1.20.5）</td><td>Spiderpool v0.8.0、Whereabouts v0.6.2、Kube-OVN v1.12.2、Cilium v1.14.3、Calico v3.26.3</td></tr>
+      </tbody>
+    </table>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>同名软件，版本也不同</h3>
+        <p>Calico 在三处是 v3.26.1、3.17.3、v3.26.3；Cilium 在基准页的数据是 1.9.6，页面标题却写 1.20.5。引用时数字连同它自己的版本一起带。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>Spiderpool 两页全文没写的配置</h3>
+        <p>iperf3 -d 的结果是单向还是双向之和、每个数是单次还是多次、netperf TCP_RR 的并发数，都没写。IPAM 页把 IPv4 单栈与双栈并列为测试条件，结果表也没有区分。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>数字接近链路速率时，区分不了配置</h3>
+        <p>Cilium 基准页的吞吐一节自述：多数配置只要给足 CPU 都能接近线速，所以要同时看 CPU。Spiderpool 页 Pod IP 表里，-P 4 时 Cilium 是 9.39，Spiderpool 同子网是 9.38，节点到节点是 9.42 Gbits/sec，接口是 10 Gbit/s，页面没给 CPU。-P 取 1 时 Calico 是 3.26，取 4 时是 8.05：数字还随 -P 的取值变。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>数值相同，原页没解释</h3>
+        <p>同子网与跨子网的 Spiderpool Pod，iperf3 三个数完全相同（9.36、9.37、9.38）；节点到节点的 TCP_RR 在 Pod IP 与 cluster IP 两张表里同为 47560.5 rps。</p>
+      </div>
+    </div>
+    <p>配置这一关对不上的地方不少，各页写没写也不一样。除此之外，还有些格子和页面本身就不是可并列的数，要先排除掉。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">EXCLUDE</p>
+    <h2>并列之前先排除两类：不是数的格子，和不给可比数的页面</h2>
+    <p class="lead">三关过完之前，先把不该进比较的东西挑出来：表里有的格子不是测出来的数，有的页面干脆没有可比的数。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>NA：没有测这个场景</h3>
+        <p>IPAM 页「限制 IP 与 Pod 等量」一列，Calico 与 Cilium 写 NA。页面自述：它们基于 IP block 预分配，没法相对公平地测这个场景，只测了不限制 IP 的那一列（Cilium 215 s，Calico 322 s）。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>失败：没有跑完</h3>
+        <p>Whereabouts 在同一场景写失败：300 s 内有 261 个 Pod 起来，1080 s 时分配了 768 个 IP，之后 Pod 增长速率大幅降低，2280 s 时达到 845 个（原文未写 845 的对象），原文称之后 Whereabouts 基本不工作，耗时类比于正无穷。它的另一列是 2529 s。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>Cilium 基准页：结果在图里</h3>
+        <p>正文没有具体的吞吐、时延数值，结果都在图里。能从这一页认出的是环境：100Gbit/s、Intel E810-CQDA2、Linux 5.10 LTS、Cilium 1.9.6，不是结果。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>Hubble 与 BIG TCP：只有量级</h3>
+        <p>Cilium 调优页说 Hubble（Cilium 的流量观测组件）的开销在 1-15% 之间，取决于流量模式与聚合设置，没有测量配置。IPv6 BIG TCP（减少协议栈穿越次数、降低 CPU 负载的机制）一节称有助于达到 100Gbit/s 及以上，没给收益数值。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">5</span>Bandwidth Manager 页：只讲配置</h3>
+        <p>这一页讲怎么配置 Pod 的带宽限速，页内的性能比值是引用别处文献的，不是 Cilium 自测。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">6</span>NVIDIA GPUDirect RDMA 概述页：没有数</h3>
+        <p>这一页讲机制（无需把数据拷到主机内存）和支持的 InfiniBand 网卡（ConnectX-4 及以后，RoCE 同样可用），没有带宽或加速比。手册另有 Benchmark Tests 子页，本轮没有抓取，不能说整本手册没有性能数据。</p>
+      </div>
+    </div>
+    <p>排除之后，剩下的是 Spiderpool 两页正文里写出的数字。它们带着三关去引用，整理在下面的清单里。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">REFERENCE</p>
+    <h2>引用清单：每一行都要带着三关去引用，行序照原页</h2>
+    <p class="lead">引用任何一行之前，先问三句：单位与测的东西对不对；时延的取值与目的地写了没有；配置里的链路、版本、内核，是不是和要比的那个数相同。三句都答得上，才能并列。下表只收 Spiderpool 两页写在正文里的数字，原样照录；对象的行序照原页，不是排名。</p>
+    <table class="tbl">
+      <thead>
+        <tr><th>数字系列</th><th>数值（单位原样）</th><th>配置</th><th>引用时必须带的话</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>跨节点 Pod 访问 Pod IP 的时延（sockperf pp --tcp，-t 30）</td><td>usec：Calico 51.3，Cilium 29.1，Spiderpool 同子网 24.3、跨子网 26.2；节点到节点 32.2</td><td>10 Gbit/s，两台裸机；Spiderpool v0.8.0、Calico v3.26.1、Cilium v1.14.3</td><td>目的地是 Pod IP；取值方式页面没写</td></tr>
+        <tr><td>跨节点 Pod 访问 cluster IP 的时延</td><td>usec：Calico 51.9，Cilium 30.2，Spiderpool 同子网加 kube-proxy 36.8、同子网加全量 eBPF 27.7；节点到节点 32.2</td><td>同上</td><td>目的地是 cluster IP；两个 Spiderpool 行配置不同，对象名要写全</td></tr>
+        <tr><td>netperf TCP_RR 访问 Pod IP（-r100,100，-l 10）</td><td>rps：Calico 9985.7，Cilium 17571.3，Spiderpool 同子网 19793.9、跨子网 19215.2；节点到节点 47560.5</td><td>同上</td><td>表头写 Throughput (rps)，实为来回的次数</td></tr>
+        <tr><td>iperf3 访问 Pod IP（-d，-P 取 1、2、4）</td><td>Gbits/sec：Calico 3.26、4.56、8.05；Cilium 9.35、9.36、9.39；Spiderpool 同子网 9.36、9.37、9.38；节点到节点 9.41、9.40、9.42</td><td>同上，接口 10 Gbit/s</td><td>-d 的含义页面没写；多数对象落在 9.35 到 9.42，区分不了配置</td></tr>
+        <tr><td>redis-benchmark 访问 Pod IP（-d 1000，get 与 set）</td><td>rps：Calico 45682.96 与 46992.48，Cilium 59737.16 与 59988.00，Spiderpool 同子网 66357.00 与 66800.27、跨子网 67444.45 与 67783.67</td><td>同上</td><td>页面没写重复次数</td></tr>
+        <tr><td>同节点 Pod 之间的时延（sockperf）</td><td>usec：启用 eBPF 加速 7.643，未启用 17.335</td><td>Spiderpool 借助 istio-tcpip-bypass 做同节点加速；只有一个节点运行它</td><td>只有启用与否两行，不是 CNI 之间的对比；页面没写目的地类型</td></tr>
+        <tr><td>1000 个 Pod 创建到 Running 的耗时（100 个 Deployment，各 10 个副本）</td><td>s，「限制 IP 与 Pod 等量」与「不限制 IP 数量」两列：Spiderpool 207 与 182，Whereabouts 失败与 2529，Kube-OVN 405 与 343，Cilium NA 与 215，Calico NA 与 322</td><td>10 个节点，各 3C 8Gi；内核 5.15.0-33；Spiderpool v0.8.0、Whereabouts v0.6.2、Kube-OVN v1.12.2、Cilium v1.14.3、Calico v3.26.3</td><td>页面称这是变相测 IPAM 的精确性与健壮性；NA、失败不是数；结果表没有区分单栈与双栈</td></tr>
+      </tbody>
+    </table>
+    <p>清单里每一行都是这样：数字原样照录，三关由读者带着去过。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>依据取自官方原文：Spiderpool 文档站 v1.3 的网络 IO 性能页与 IPAM 性能页（页面只在网址里有 v1.3，正文提示不是最新版本，本页不外推）；Cilium 文档 stable 的 CNI 基准页、调优页、Bandwidth Manager 页（页面标题 Cilium 1.20.5，基准数据对应 1.9.6）；NVIDIA GPUDirect RDMA 用户手册概述页（页尾 2025 年 6 月）；nccl-tests 仓库 doc/PERFORMANCE.md；抓取于 2026-11-30。</li>
+        <li>Spiderpool 两页各有一句「性能领先」的总结，是页面自述，本页没有采用，也没有据此给出任何排名；清单里对象的行序照原页。</li>
+        <li>原文没写或本轮没取到：sockperf 的取值方式、iperf3 -d 的含义、重复次数、netperf 并发数、两个 Spiderpool 页的单栈与双栈区分；Cilium 基准页图里的数值；NVIDIA 手册的 Benchmark Tests 子页；「节点到节点」行的配置与某些数值相同的原因。</li>
+        <li>「先认六个词」里的一句话是通用定义，不逐字出自上述出处；1 字节等于 8 位也是通用常识。图是示意，不是出处里的图。「三关」与「并列」的判据、「参照行」（对节点到节点一行的称呼）都是本页的整理，原页没有这些说法。「数字接近链路速率时区分不了配置」是本页依据 Cilium 页的说法对 Spiderpool 页数字做的归纳，不是 Spiderpool 页的原话。</li>
+        <li>不收录：另一个仓库的实测记录（本仓库没有副本，没有核对）；具体项目的验收阈值（不是测出来的数）。机制归 <a href="note-secondary-nic-cni.html">附加网卡 CNI</a>、<a href="note-address-ipam.html">地址与 IPAM</a>、<a href="note-routing.html">多网卡回包与路由</a> 等页。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
