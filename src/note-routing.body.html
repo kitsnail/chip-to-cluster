@@ -1,0 +1,220 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">机制</p>
+    <h1>多网卡 Pod 的回包：由哪张路由表、哪条默认路由决定出口</h1>
+    <p class="sub">Pod 有两块以上网卡时，回包要选一个出口。读完这一页，你能说清内核怎么选表、选错时官方写了什么没写什么、Spiderpool 怎么把表分开，以及相关配置项各管什么。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>回包走哪块网卡，取决于哪张路由表被选中、表里的默认路由归谁。多网卡场景下，Spiderpool 文档称主路由表里通常生成不出两条默认路由，它的 coordinator 插件已解决这个问题；文档示例里的做法是按源地址分表，每块网卡有自己的表，表里放自己的默认路由。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次。这里只先给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">路由表</span>按目的地址查的转发表</h3>
+        <p>内核里不止一张：local、main、default 是默认就有的三张，管理员还可以再加。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">默认路由</span>没有更具体路由时走的那条</h3>
+        <p>目的地址在表里找不到更具体的条目时，包就按它走。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">策略路由</span>先按规则选表</h3>
+        <p>用 ip rule 写规则：满足条件的包，去查指定的那张路由表，而不是只查 main。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">fwmark</span>给包打的标记</h3>
+        <p>内核里给包附带的一个数值标记，可以作为规则的匹配条件。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">rp_filter</span>收包时的源地址校验</h3>
+        <p>内核收到包时，检查「如果要回复这个源地址，会不会走收到包的这块网卡」，不符合就按设定处理。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">coordinator</span>Spiderpool 的路由协调插件</h3>
+        <p>Spiderpool 里负责多网卡路由的插件。以下提到它的地方，都是 Spiderpool 的做法。</p>
+      </div>
+    </div>
+    <p>六个词够用了。先看缺口在哪。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>问题从哪来：回包要选出口，默认路由却通常只能有一条（Spiderpool 文档称）</h2>
+    <p class="lead">设想 Pod 有 eth0（集群网络）和 net1（接高速网络）两块网卡（两块是示例假设）。一个请求从 net1 进来，Pod 要回包，内核得替这个回包选出口。Spiderpool 文档说，多网卡场景下通常无法在主路由表里生成两条及以上默认路由。出口由哪张表选，先看内核是怎么选表的。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 330" role="img" aria-label="内核按优先级从小到大扫描规则：优先级 0 查 local 表；管理员可以加规则，例如按源地址选某块网卡自己的表；优先级 32766 查 main 表；优先级 32767 查 default 表，是空表。" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs>
+<text x="20" y="24" font-size="13" font-weight="700" fill="#64748b">内核查表的顺序（从上往下）</text>
+<rect x="20" y="40" width="480" height="48" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="36" y="70" font-size="14" font-weight="700" fill="#475569">优先级 0</text>
+<text x="140" y="70" font-size="13" fill="#334155">查 local 表</text>
+<line x1="260" y1="90" x2="260" y2="108" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="20" y="110" width="480" height="62" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.8" stroke-dasharray="6 4"/>
+<text x="36" y="136" font-size="14" font-weight="700" fill="#0d9488">管理员加的规则（示例）</text>
+<text x="36" y="158" font-size="13" fill="#334155">from 某块网卡的源地址 → 查这块网卡自己的表</text>
+<line x1="260" y1="174" x2="260" y2="192" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="20" y="194" width="480" height="48" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+<text x="36" y="224" font-size="14" font-weight="700" fill="#4f46e5">优先级 32766</text>
+<text x="170" y="224" font-size="13" fill="#334155">查 main 表（所有非策略路由的普通路由）</text>
+<line x1="260" y1="244" x2="260" y2="262" stroke="#64748b" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="20" y="264" width="480" height="48" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>
+<text x="36" y="294" font-size="14" font-weight="700" fill="#475569">优先级 32767</text>
+<text x="170" y="294" font-size="13" fill="#334155">查 default 表（空表，保留给后处理）</text>
+<rect x="540" y="40" width="340" height="272" rx="12" fill="#fffbeb" stroke="#b45309" stroke-width="1.8"/>
+<text x="558" y="70" font-size="14" font-weight="700" fill="#b45309">怎么读这张图</text>
+<text x="558" y="102" font-size="13" fill="#334155">数字越小越先被看。</text>
+<text x="558" y="130" font-size="13" fill="#334155">规则可以按源地址（from）、</text>
+<text x="558" y="152" font-size="13" fill="#334155">目的地址（to）、入接口（iif）、</text>
+<text x="558" y="174" font-size="13" fill="#334155">fwmark 等字段，指定去查哪张表。</text>
+<text x="558" y="210" font-size="13" fill="#334155">main 表那条规则可以被删除，</text>
+<text x="558" y="232" font-size="13" fill="#334155">也可以被管理员用别的规则覆盖。</text>
+<text x="558" y="268" font-size="12" fill="#64748b">虚线框是示意：规则和优先级数字由管理员定，</text>
+<text x="558" y="288" font-size="12" fill="#64748b">内核默认只有实线框那三条。</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>箭头是内核查规则的先后，从上到下。三条默认规则各查一张表：优先级 0 查 local，32766 查 main，32767 查 default；管理员加的规则可以插在前面，按源地址等条件把包导向另一张表。</figcaption>
+    </figure>
+    <p>规则能按源地址选表，这是修法的钥匙。先看不修会怎样。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">WITHOUT A FIX</p>
+    <h2>不修会怎样：严格模式的 rp_filter 默认丢掉入接口不对的包，回包走错之后的现象官方没写</h2>
+    <p class="lead">内核文档把 rp_filter 写成收包时的校验，它丢的是入站的包，不是回包本身。文档没有把它和「选错出口」连起来，这一层是本页的归纳。下面是文档写了的，和没写的。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>rp_filter 三个取值</h3>
+        <p>内核文档：取 0 表示不做源地址校验；取 1 是严格模式，取 2 是宽松模式，两者都是 RFC3704（反向路径校验的规范）定义的。接口上的实际取值，取 conf/all 与该接口两者的最大值。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>严格模式丢什么包</h3>
+        <p>严格模式下，包的入接口不是 FIB（内核的转发表）认定的最佳反向路径时，校验失败，失败的包默认被丢弃。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>宽松模式丢什么包</h3>
+        <p>宽松模式下，只有源地址在任何接口上都不可达时才校验失败。文档的「默认被丢弃」写在严格模式的条目里，宽松模式是否同样丢，原文没说。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>官方没写的两件事</h3>
+        <p>回包走了另一块网卡之后，在对端或本机表现成什么，官方没写；rp_filter 做反向路径查找时是否走策略路由规则、查哪些表，内核文档也没说。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">5</span>src_valid_mark</h3>
+        <p>取 0 时，反向路由查找不含包的 fwmark；取 1 时包含，让 rp_filter 在双向使用 fwmark 时仍能工作。缺省是 0。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">6</span>arp_filter 与 arp_ignore</h3>
+        <p>ARP 是 IPv4 里问「这个 IP 的 MAC 是多少」的报文。arp_filter、arp_announce、arp_ignore 控制内核怎么应答和发出 ARP，缺省都是 0。arp_filter 取 1 时，同一子网多块网卡各自的 ARP 是否应答，取决于内核是否会从该接口把被问 IP 的包路由出去，原文称这须配合基于源地址的路由。它们为何让同网段回包错位，文档没写。</p>
+      </div>
+    </div>
+    <p>文档写到的后果就这些：严格模式的入站校验，失败的包默认被丢。要让回复这个源地址的路径与入接口对得上，就得让每块网卡的回包去查对的表，修法做的就是这件事。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">THE FIX</p>
+    <h2>修法：Spiderpool 的 coordinator，文档示例里是按源地址分表</h2>
+    <p class="lead">以下是 Spiderpool 的做法。文档称 coordinator 已解决多默认路由的问题，但没说怎么解决；文档示例展示的是：规则能按源地址选表，就让来自某块网卡地址的回包，去查这块网卡自己的表。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>默认路由从池的网关来</h3>
+        <p>Spiderpool 文档称，池（IPAM 里的一段地址）配置了 <code>spec.gateway</code> 时，会为 Pod 生成基于该网关的默认路由。池上的 <code>spec.routes</code> 会被 Pod 创建时继承，每条必须同时有 dst 与 gw。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>网关与默认路由别重复配</h3>
+        <p>池配置了 gateway 时，不应在 routes 里再设默认路由；Pod 的 <code>ipam.spidernet.io/routes</code> 注解里，配了池网关或默认路由之后，也不应再给 Pod 配一条默认路由。原文用词是「避免」，不是「禁止」。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>示例：net1 的源地址有自己的表</h3>
+        <p>文档示例（Pod 有两块 underlay macvlan 网卡，即直接接物理网络的 macvlan 网卡）里，来自 net1 的流量命中一条按源地址的规则，查到存放 net1 默认路由、直连路由与自定义路由的表。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>示例：第一块网卡走主表</h3>
+        <p>同一个示例里，第一块网卡源地址的流量默认走主表；另有一条按 fwmark 的规则处理标记回包，与按源地址的策略表相互独立。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">5</span>各表只留自己的路由</h3>
+        <p>Spiderpool 文档称，多 underlay 网卡的 Pod 里，各策略表只保留本网卡的路由，不复制同步来的 K8s 路由与 hijack 路由（需经宿主转发的路由）。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">6</span>表号是示例，不是规则</h3>
+        <p>示例里的表号和 fwmark 值只是示例输出，文档没有给出「每块网卡一张表」「表号固定」这样的通用规则。coordinator 把配置的路由装进它所在接口的策略表。</p>
+      </div>
+    </div>
+    <p>分表之后，还有一批字段决定表里放什么、默认路由归谁。下面把 coordinator 的字段对一遍。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">FIELDS</p>
+    <h2>coordinator 的字段速查：默认值只写原文声明的</h2>
+    <p class="lead">以下是 Spiderpool v1.3 的字段。与默认路由、策略表直接相关的是 mode、tunePodRoutes、podDefaultRouteNIC、policyRoutes 和池的 gateway；其余是周边配置，列在这里是为了查表时不漏。默认值只写原文声明过的，两页写法不一致的不写。</p>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th>字段</th><th>作用</th><th>默认值</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>mode</td><td>取 auto、underlay、overlay；概念页另有 disable（不做任何事就退出）</td><td>auto</td></tr>
+        <tr><td>tunePodRoutes</td><td>Pod 挂多块网卡时，调整 Pod 的路由表</td><td>true（CRD 表格）</td></tr>
+        <tr><td>podDefaultRouteNIC</td><td>Pod 默认路由所在的网卡</td><td>三处写法不一致，不写</td></tr>
+        <tr><td>policyRoutes</td><td>装入 coordinator 所在接口策略表的静态路由，每条含 dst 与 gw</td><td>空</td></tr>
+        <tr><td>podRPFilter</td><td>设置 Pod 内的 rp_filter，取 0、1、2，建议 0</td><td>0</td></tr>
+        <tr><td>hostRuleTable</td><td>宿主上到达 Pod underlay IP 的路由所归的策略表号</td><td>500</td></tr>
+        <tr><td>hijackCIDR</td><td>需经宿主网络转发的 CIDR，例如 nodelocaldns 的地址（示例）</td><td>空（表格）</td></tr>
+        <tr><td>detectGateway</td><td>已标 DEPRECATED：Pod 创建时检测网关可达性</td><td>false</td></tr>
+        <tr><td>vethLinkAddress</td><td>CRD 页称用于为 veth0 配置链路本地地址，解决 istio 场景</td><td>类型与默认值两页不一致，不写</td></tr>
+        <tr><td>cleangateway</td><td>ippools 注解里的键，为 true 时不由池的 gateway 生成默认路由；官方称用了 Coordinator 就可以忽略它</td><td>false</td></tr>
+      </tbody>
+    </table>
+    <p>字段说完了。回到开头的问题，出了问题先看哪里，下面对一遍。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">WHERE TO LOOK</p>
+    <h2>对到现象上：回包出问题，先看这三处</h2>
+    <p class="lead">下表是按前面的机制推出的看法，不是定论。官方没写回包走错后的现象，所以这里写的是「先看哪里」，不是「看到什么就是什么」。</p>
+    <table class="tbl">
+      <thead>
+        <tr><th>你想确认</th><th>先看</th><th>因为</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>默认路由到底归哪块网卡</td><td>podDefaultRouteNIC 与池的 gateway</td><td>池配了 gateway 会生成默认路由；podDefaultRouteNIC 是 Pod 默认路由所在的网卡</td></tr>
+        <tr><td>来自某块网卡的包，回包会不会回同一块</td><td>有没有按源地址的规则与对应的表</td><td>规则能按 from 选表，coordinator 把路由装进所在接口的策略表</td></tr>
+        <tr><td>Pod 里收包被丢，怀疑反向路径校验</td><td>Pod 内 rp_filter 的实际取值</td><td>严格模式下入接口不是最佳反向路径的包默认被丢；Spiderpool 建议 podRPFilter 设 0</td></tr>
+      </tbody>
+    </table>
+    <p>配之前最该问自己的三件事：默认路由要归哪块网卡；各块网卡要不要各有一张按源地址的表；Pod 内的 rp_filter 要不要放宽。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>依据取自官方原文：Linux 内核文档的 ip-sysctl 页（页面标题显示 7.4.0-rc4）、iproute2 的 ip-rule(8) 手册页（取自上游 2024-06-14）、Spiderpool 文档站 v1.3 的 coordinator 概念页、reference 的 crd-spidercoordinator 页、usage 的 route 与 spider-ippool 页，抓取于 2026-11-30。Spiderpool 页面只在网址里有 v1.3，正文提示不是最新版本，本页不外推到更新的版本。</li>
+        <li>「main 表放不下两条默认路由」只有 Spiderpool 的一句「通常无法生成两条及以上」，没有给原因；内核与 iproute2 文档没有这句话。回包走错出口之后的现象、rp_filter 的反向查找是否走策略路由、src_valid_mark 与 arp_* 为何让同网段回包错位，官方都没写，本页只写到官方写到的地方。</li>
+        <li>示例里的表号、fwmark 值不是规则；podDefaultRouteNIC 的默认值三处写法不一致（coordinator 页正文写 0、字段表写空、CRD 页写按 underlay 与 overlay 区分的网卡名）、vethLinkAddress 的类型与默认值两页不一致，本页不写；hostRPFilter 只在示例里出现，没有说明，本页不涉及。</li>
+        <li>「先认六个词」里路由表、默认路由、策略路由、fwmark、rp_filter 的一句话是通用定义，不逐字出自上述出处；图是示意，虚线框里的规则是管理员加的示例。「不修会怎样」把 rp_filter 的入站校验接在出口选择之后、「修法」把示例读作 coordinator 的做法，是本页的归纳：官方只说 Coordinator 已解决多默认路由，示例展示按源地址分表，没有把两者说成同一件事；「对到现象上」一节同样是归纳，不是出处里的原话。</li>
+        <li>池选择、固定 IP、冲突检测不在本页；Spiderpool 以外的 CNI 如何处理多网卡回包本页未研究。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
