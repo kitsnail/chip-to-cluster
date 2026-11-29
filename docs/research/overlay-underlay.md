@@ -1,13 +1,25 @@
-# overlay 与 underlay：Cilium、Calico 的边界，以及与 underlay 组合的约束
+# overlay 与 underlay：Pod 的包怎么穿过底层网络，封装与直接路由各付什么代价
 
 - 支撑页面：`01-overview`、`note-overlay-underlay`
 - 取用日期：2026-11-29
 - 上游版本：Cilium 1.20.5（各页标题均显示）；Calico 3.33 (latest)（页面标题显示）；Multus master 分支（无版本号）
-- 来源：2026-11-29 按 ADR-0010 重新取证。旧笔记（2026-11-27 抓取）共 26 条论断，本页用的 13 条重新取证并拆成 25 行（取证中补了 4 行）；其余 13 条见 `d1-adjacent-claims.md`。原文落盘在本地 scratch，不入库。
+- 中心问题：节点 X 上的 Pod 给节点 Y 上的 Pod 发包，底层网络不知道 Pod IP 在哪个节点，这个包怎么过去？
+- 逻辑线：缺口链接选型对比。枢纽是「底层网络知不知道 Pod IP」：缺口（过不去）→ 两种补法（让底层不用知道：封装；让底层知道：直接路由）→ 各自怎么做 → 各自的代价 → 怎么挑。
+- 来源：2026-11-29 按 ADR-0010 重新取证。旧笔记（2026-11-27 抓取）共 26 条论断，本页用的 13 条重新取证并拆成 25 行（取证中补了 4 行）；其余 13 条见 `d1-adjacent-claims.md`。第二轮（#84，同日）按中心问题补取 underlay 的做法，新增 18 行（Cilium native routing、Calico cluster routes 与 BGP，取自已落盘的 routing、vxlan-ipip、determine-best-networking、local-subnet-l2-reachability 四页，未新抓页面）。原文落盘在本地 scratch，不入库。
 
 ## 问题
 
-什么时候 overlay 够用，什么需求 overlay 结构上做不到、必须走 underlay；overlay 与 underlay 并存时，MTU、返回路径、kube-proxy replacement 各有什么约束。
+中心问题：节点 X 上的 Pod 给节点 Y 上的 Pod 发包，底层网络默认只知道节点地址，这个包怎么过去？两条路：套一层底层认识的外层包（封装，overlay），或让底层直接知道 Pod IP 在哪（underlay）。
+
+问题清单（S3 覆盖检查：每一问至少有一条「支持」的论断）：
+
+1. 为什么包会过不去？（缺口从哪来）——表中 overlay 定义与 Cilium、Calico 的封装说明
+2. 封装怎么让底层「不用知道」Pod IP？——封装定义、Cilium 的 UDP 隧道网格、PodCIDR 不必让节点网络知道
+3. 不封装时，底层怎么「知道」Pod IP？——Cilium 原生路由的两种前提；Calico 的 cluster routes、Felix 与 BGP 的分工、静态路由与 BGP
+4. 封装付什么代价？——MTU、放行 UDP 端口、集群外不可路由、组播
+5. 按什么情况挑？——Calico 的建议与 cross-subnet；Calico 对 BGP 对接物理网络的说法（只有「最常见」，没有判据）
+
+覆盖结果：1 到 4 问都有「支持」的论断；第 5 问只有 Calico 的「最常见」与备选，官方没有给出满足什么条件就该选哪条的判据，页面只写到这一层，不把「最常见」写成官方建议。
 
 ## 结论
 
@@ -17,6 +29,9 @@
 4. Calico 文档一般建议不用 overlay，理由是离开 workload 的包即上线包，性能最高、网络最简单；cross-subnet 模式下同子网内不封包，跨子网的包才封装。（依据：「Calico 官方一般建议」「cross-subnet 模式」「cross-subnet 模式下，跨子网」三行）
 5. 封装使可用 MTU 变小：Cilium 的 VXLAN 每包 50 字节开销，默认自动探测底层设备 MTU，可用 --mtu 覆盖。Calico 给出 MTU 表（网络 MTU 1500 时 IPv4 VXLAN 为 1450），并建议在不用 WireGuard、且 pod network 任一处使用 IPv4 VXLAN 时取「物理网络 MTU 减 50」。（依据：「Cilium 的 VXLAN 封装」「Cilium 自动探测」「可用 --mtu」「Calico MTU 表」「不用 WireGuard」五行）
 6. Cilium 组播是 beta 功能，要求内核 AMD64 ≥ 5.10、AArch64 ≥ 6.0，并要求 Cilium 配置为 vxlan 模式。文档 Limitations 称该操作须在每个使用组播的 CiliumNode 上做，但「该操作」所指原文未明确；组播组与订阅者既可逐 agent 用 cilium-dbg 配，也可用 cilium multicast add 一次加入所有节点。（依据：「组播在内核」「Cilium 组播是 beta」「Cilium 组播假定」「组播页 Limitations」四行）
+7. 封装的作用是让底层网络不必知道 Pod IP：Calico 文档称，这正是 Calico 支持封装的原因，这样不要求底层网络知道 workload IP，也能在工作负载之间发流量。Cilium 封装模式下节点间形成基于 UDP 的 VXLAN 或 Geneve 隧道网格，节点间所有流量都封装，连接节点的网络不需要知道 PodCIDR，只要节点之间能用 IP/UDP 互通。（依据：「封装的作用是让底层网络无需认识」「封装模式下，所有节点组成」「连接节点的网络不需要知道 PodCIDR」三行）
+8. 不封装时，底层网络得知道 Pod IP。Cilium 原生路由要求连接节点的网络能路由 PodCIDR，有两种前提：网络上有一台路由器知道所有 Pod，节点默认路由指向它（文档称这个模型用于云厂商网络集成）；或每个节点知道其他节点所有 Pod IP，路由写进内核路由表——所有节点在单一 L2 网络时开 auto-direct-node-routes，否则要另跑 BGP daemon 之类的组件分发路由。Calico 每个节点需要到其他节点上 Pod 的路由（cluster routes）：默认 VXLAN 池由 Felix 编程，IP-in-IP 池和无封装池由 BGP 分发；Felix 编程时集群内部路由不需要 BGP，但要向外部 BGP 对等体通告仍需要。底层网络可通过三层路由手段（例如静态路由、BGP 路由分发）或二层地址学习得知 workload IP。（依据：「原生路由要求」「原生路由的一种前提」「原生路由的另一种前提」「所有节点共享单一 L2」「不在单一 L2 网络时」「Calico 每个节点需要」「默认情况下，VXLAN 池」「Felix 编程 cluster routes」「若要把 cluster routes」「底层网络可通过」十行）
+9. Calico 文档称本地部署最常见的是非 overlay 方案：用 BGP 与物理网络（通常是 ToR 路由器）对等，使 Pod IP 在集群外可路由；若无法与物理网络对等，且集群在单一 L2 网络内，也可只让节点之间 BGP 对等，此时 Pod IP 在集群外不可路由。这是 Calico 文档对场景的描述，不是判据。（依据：「本地部署最常见」「无法与物理网络做 BGP 对等时」「上一条的节点间 BGP 方案」三行）
 
 ## 论断与出处
 
@@ -49,6 +64,24 @@
 | Cilium 组播假定 Cilium 配置为 vxlan 模式，且组播需要它 | 官方文档 | https://docs.cilium.io/en/stable/network/multicast/（L111-112，sha256 a2d45132f2dd） | 2026-11-29 | 支持 | 逐字：「This guide also assumes Cilium is configured with vxlan mode, which is required when using multicast capability.」；版本：页面标题 Cilium 1.20.5 |
 | 组播页 Limitations 称「该操作」须在每个使用组播的 CiliumNode 上做 | 官方文档 | https://docs.cilium.io/en/stable/network/multicast/（L161，sha256 a2d45132f2dd） | 2026-11-29 | 部分 | 逐字：「The operation needs to be done on each CiliumNode that uses multicast feature.」；版本：页面标题 Cilium 1.20.5；页面只能写：Limitations 称「The operation」须在每个使用组播的 CiliumNode 上做，「该操作」所指原文未明确；L148-153 另有 cilium multicast add 可令所有节点加入 |
 | Calico cross-subnet 模式下，跨子网的包会封装，与普通 overlay 一样减少对底层网络的依赖 | 官方文档 | https://docs.tigera.io/calico/latest/networking/determine-best-networking（L78，sha256 b184e4edc661） | 2026-11-29 | 支持 | 逐字：「Packets sent across subnets are encapsulated, like a normal overlay network, reducing dependencies on the underlying network」；版本：页面标题 3.33 (latest) |
+| 封装的作用是让底层网络无需认识 workload IP，流量可在工作负载之间发送 | 官方文档 | https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip（L73，sha256 3587be178a54） | 2026-11-29 | 支持 | 逐字：「This is why Calico supports encapsulation, so you can send traffic between workloads without requiring the underlying network to be aware of workload IP addresses.」；版本：Calico Open Source 3.33 (latest) documentation；条件：归属 Calico 文档；原文把它说成「并非所有网络都能路由 workload IP，这就是 Calico 支持封装的原因」，页面别写成封装的唯一或普遍目的 |
+| 封装模式下，所有节点组成基于 UDP 的隧道网格 | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L117，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「In this mode, all cluster nodes form a mesh of tunnels using the UDP-based」；版本：Cilium 1.20.5 documentation（未配置时的默认模式）；条件：归属 Cilium 封装模式（未配置时的默认）；协议是 VXLAN 或 Geneve，页面不要只写 VXLAN |
+| 封装模式下，连接节点的网络不需要知道 PodCIDR | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L133，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「The network which connects the cluster nodes does not need to be made aware」；版本：Cilium 1.20.5 documentation（封装模式）；条件：归属 Cilium；原文紧接前提「只要节点之间能用 IP/UDP 互通」且「节点可跨多个路由或链路层域」，页面宜带上这个前提 |
+| VXLAN 封装使可用于 payload 的有效 MTU 低于原生路由，每包开销 50 字节 | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L154，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「lower than with native-routing (50 bytes per network packet for VXLAN)」；版本：Cilium 1.20.5 documentation（封装模式，VXLAN）；条件：归属 Cilium，50 字节是该文档对 VXLAN 的数字；原文 L155-157 随后说巨帧可大幅缓解，页面不要把它写成固定的吞吐损失 |
+| 原生路由要求网络能够路由 PodCIDR | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L177，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「must be capable of routing PodCIDRs.」；版本：Cilium 1.20.5 documentation（routing-mode: native）；条件：归属 Cilium routing-mode: native；原文 L181-186 随后说满足它有两种方式，页面应与 31、32 一起写 |
+| 原生路由的一种前提：节点本身不知道全部 Pod IP，但网络上有路由器知道 | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L187，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「The node itself does not know how to route all pod IPs but a router exists」；版本：Cilium 1.20.5 documentation（routing-mode: native）；条件：页面须写成「两种方式之一」；原文限定：节点配默认路由指向该路由器，且此模型「用于云厂商网络集成」，别写成本地部署的通用做法 |
+| 原生路由的另一种前提：每个节点都知道其他节点的全部 Pod IP | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L193，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「Each individual node is made aware of all pod IPs of all other nodes and」；版本：Cilium 1.20.5 documentation（routing-mode: native）；条件：页面须与 33 一起写，原文该句后半「routes are inserted into the Linux kernel routing table」及随后的实现方式不能丢 |
+| 所有节点共享单一 L2 网络时，可由同页的 auto-direct-node-routes 选项解决路由分发 | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L195-196，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「If all nodes share a single L2 network, then this can be taken care of by」；版本：Cilium 1.20.5 documentation（routing-mode: native）；条件：单独写会让读者误读为「开这个选项就够了」，页面必须同时写出另一半：不在单一 L2 网络时，原文说「Otherwise, an additional system component such as a BGP daemon must be run to distribute the routes」，并注明原文示例 kube-router 指南已标 deprecated |
+| Calico 每个节点需要到其他节点上 Pod 的路由，这些路由叫 cluster routes | 官方文档 | https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip（L79，sha256 3587be178a54） | 2026-11-29 | 支持 | 逐字：「Each Calico node needs routes to pods on other nodes; these are called cluster routes.」；版本：Calico Open Source 3.33 (latest) documentation；条件：归属 Calico；cluster routes 是该文档给 Calico 内部路由起的名字，别当通用术语 |
+| 默认情况下，VXLAN 池的 cluster routes 由 Felix 编程；IP-in-IP 池和无封装池的 cluster routes 由 BGP 分发 | 官方文档 | https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip（L79，sha256 3587be178a54） | 2026-11-29 | 支持 | 逐字：「By default, Felix programs cluster routes for VXLAN IP pools, while BGP distributes cluster routes for IP-in-IP pools and for pools with no encapsulation.」；版本：Calico Open Source 3.33 (latest) documentation（默认 BIRD）；条件：页面须写「默认情况下」；原文 L79 紧接着说可把 programClusterRoutes 配成全由 Felix 编程，operator 安装则把 clusterRoutingMode 设为 Felix（默认值 BIRD），所以不是必然；版本列「默认 BIRD」仅是 operator 的默认值，别推到所有安装方式 |
+| Felix 编程 cluster routes 时，集群内部路由不需要 BGP | 官方文档 | https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip（L80，sha256 3587be178a54） | 2026-11-29 | 支持 | 逐字：「When Felix is programming cluster routes, BGP is not required for internal cluster routing.」；版本：Calico Open Source 3.33 (latest) documentation；条件：保留限定「集群内部路由」；紧接着 37 的另一半（对外通告仍需 BGP）宜同写 |
+| 若要把 cluster routes 通告给外部 BGP 对等体，仍需要 BGP | 官方文档 | https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip（L80，sha256 3587be178a54） | 2026-11-29 | 支持 | 逐字：「BGP is still required if cluster routes need to be advertised to external BGP peers.」；版本：Calico Open Source 3.33 (latest) documentation |
+| 底层网络可通过三层路由手段（例如静态路由、BGP 路由分发）或二层地址学习得知 workload IP，从而直接路由未封装流量 | 官方文档 | https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip（L73，sha256 3587be178a54） | 2026-11-29 | 支持 | 逐字：「Networks become aware of workload IP addresses through layer 3 routing techniques like static routes or BGP route distribution」；版本：Calico Open Source 3.33 (latest) documentation；条件：论断已按核对者的要求改写，补上举例性质与第三种途径；原文「like」是举例，并非只有两种 |
+| Calico 中无封装的 IP 池，指 ipipMode 与 vxlanMode 均为 Never | 官方文档 | https://docs.tigera.io/calico/latest/networking/configuring/local-subnet-l2-reachability（L78，sha256 181b5fde7aff） | 2026-11-29 | 支持 | 逐字：「IP pool with no encapsulation (ipipMode and vxlanMode both Never)」；版本：Calico Open Source 3.33 (latest) documentation；条件：归属 localSubnetL2Reachability 文档对「无封装 IP 池」的括注；页面写成「该文档所称无封装 IP 池指……」，不要扩成 Calico 全局定义 |
+| 本地部署最常见的 Calico 方案是非 overlay，用 BGP 与物理网络（通常为 ToR 路由器）对等，使 Pod IP 在集群外可路由 | 官方文档 | https://docs.tigera.io/calico/latest/networking/determine-best-networking（L127，sha256 b184e4edc661） | 2026-11-29 | 支持 | 逐字：「The most common network setup for Calico on-prem is non-overlay mode using BGP to peer with the physical network (typically top of rack routers) to make pod IPs routable outside of the cluster.」；版本：Calico Open Source 3.33 (latest) documentation；条件：保留「最常见」「通常」，归属 Calico 官方对 on-prem 的描述；这是官方的说法而非统计，别改成「推荐」；原文 L127 括注另说可限制 Pod IP 在集群外的路由范围 |
+| 无法与物理网络做 BGP 对等时，若集群位于单一 L2 网络内，可只让集群节点之间 BGP 对等 | 官方文档 | https://docs.tigera.io/calico/latest/networking/determine-best-networking（L139，sha256 b184e4edc661） | 2026-11-29 | 支持 | 逐字：「If peering BGP to the physical network is not an option, you can also run non-overlay mode if the cluster is within a single L2 network, with Calico just peering BGP between the nodes in the cluster.」；版本：Calico Open Source 3.33 (latest) documentation；条件：保留「也可以」的备选性质，仅 Calico；原文限定「若无法与物理网络对等」且集群在单一 L2 网络内 |
+| 上一条的节点间 BGP 方案中，Pod IP 在集群外不可路由，因为外部网络没有 Pod IP 的路由 | 官方文档 | https://docs.tigera.io/calico/latest/networking/determine-best-networking（L139，sha256 b184e4edc661） | 2026-11-29 | 支持 | 逐字：「the pod IPs are not routable outside of the cluster, because the broader network does not have routes for the pod IPs.」；版本：Calico Open Source 3.33 (latest) documentation；条件：页面须写「该方案」下 Pod IP 在集群外不可路由，不要写成非 overlay 的通则（40 的方案相反）；原文另说它「严格来说不是 overlay」 |
+| 不在单一 L2 网络时，原生路由要另跑 BGP daemon 之类的系统组件来分发路由 | 官方文档 | https://docs.cilium.io/en/stable/network/concepts/routing/（L196-198，sha256 321296253f3e） | 2026-11-29 | 支持 | 逐字：「Otherwise, an additional system component such as a BGP daemon must be run to distribute the routes.」；版本：Cilium 1.20.5 documentation（routing-mode: native）；条件：这是上一行 auto-direct-node-routes 句的后半，页面必须与它同写；原文随后给的示例指南 Using Kube-Router to Run BGP 标了 deprecated；核对者在核对第 33 行时已读过本句，本行由该核对的条件拆出 |
 
 ## 官方未述与口径
 
@@ -58,3 +91,5 @@
 - 未研究：SR-IOV 与 Cilium 的组合。只探测过 sr-iov 与 multus 两个猜测地址（均返回 HTTP 404），未检索站内搜索；需查仓库 issue 与文档外材料，本页不作结论。
 - MTU 口径：1450 有两方互证，Cilium 的 50 字节开销与 Calico 的 MTU 表。旧笔记另有第三方记录（Cilium eth0 MTU 1500、route MTU 1450），来自仓库外的实测记录，见 pod-network-perf.md 的说明，本页不用。
 - 出处更正：cross-subnet「同子网内不封包」的逐字原文，旧笔记记在 vxlan-ipip 页，实在 determine-best-networking 页（L78）。
+- 取证第二轮的官方未述：Cilium 这一节需要 BGP 时只指向已标 deprecated 的 kube-router 指南，没说 Cilium 自己如何与 ToR 对等（不要由此写 Cilium 不支持 BGP，本轮没有读 Cilium BGP 控制面文档）；封装外层包头的具体字段、由哪个组件解封装，Cilium 与 Calico 的这几页都没写；原生路由下物理网络要装多少条 Pod 路由、规模上限或收敛要求，两家文档都没给；「物理网络无法对等」时选封装还是节点间 BGP 的判据，官方只给了可选项；封装下的可观测与排障（抓包看不到 Pod IP 等）这几页也没讲。
+- 口径：Calico 的 cluster routes 是该文档给 Calico 内部路由起的名字，页面用时要说明是 Calico 的叫法；「默认情况下 VXLAN 池由 Felix 编程」是默认，原文随后给了改配置的办法（programClusterRoutes，operator 安装的 clusterRoutingMode），页面写「默认」，不写必然。
