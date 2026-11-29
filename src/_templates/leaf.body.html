@@ -1,0 +1,115 @@
+<!--
+  模板：叶页（概念、选型；用于 note-*）。骨架取自 note-roce、note-sriov、note-gdr。
+  D1 到 D4 这类「决策记录」用 decision.body.html，不用本模板（ADR-0014）。
+
+  先定两件事，再动笔，并写进 issue 与 docs/research/<slug>.md 的文件头：
+    ① 中心问题：整页只围着一个问题转，一句话写得出来。
+    ② 逻辑线：按主题选一条，别套格式。
+       · 缺口链（因果递进）：需求 → 缺口 → 补法 → 新缺口……。概念类、机制类（sriov、gdr）。
+       · 选型对比：一个分歧点 → 各条路各靠什么 → 各自的代价 → 怎么挑。选型类（roce）。
+       · 时间顺序：按事情发生的先后。流程、数据包路径、手册。
+       · 缺口链接选型对比：先讲缺口怎么来，再分叉成几条路。很多网络页是这一种。
+       定下逻辑线后，找出贯穿全页的「枢纽」：一个让几条路分开的概念（如 roce 页的「丢包时谁兜底」），
+       每一节的 lead 都回指它。
+
+  交接规则（读到后面不忘前面）：
+    · 每个 h2 是一句带结论的话，不是名词；只读各节 h2，能复述整页论证。这是硬检验，写完先自测。
+    · 每节三拍：lead（一句：这一节回答中心问题的哪一块）→ 展品（图、卡片、表）→ 收束（一句：所以什么，并交给下一节）。
+    · 下一节的开头接着上一节的收束说，不重开话题。
+    · 术语在「先认词」里先给一句话，需要时在对应节再展开，不空降。
+
+  其余同其他页型：图为主文字为辅，认知页零行内证据标记，不放教学外壳；
+  组件名在缺口处才出场；具体数字只放带来源的实测；示例用「示例假设」标明。
+  复制本文件为 src/note-<slug>.body.html 后，删掉所有注释再交付。
+-->
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker"><!-- 概念 / 选型 --></p>
+    <h1><!-- 带结论的标题：点出枢纽，如「……，差别在……」 --></h1>
+    <p class="sub"><!-- 读完你能说清什么：2 到 3 件事 --></p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span><!-- 中心问题的答案，一句话 --></p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2><!-- 先认 N 个词 --></h2>
+    <p class="lead"><!-- 后文每个词都在被需要的地方再展开一次，这里只给名字和一句话 --></p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n"><!-- 缩写 --></span><!-- 中文名 --></h3>
+        <p><!-- 一句话 --></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2><!-- 问题从哪来：一句带结论的话 --></h2>
+    <p class="lead"><!-- 一个具体场景（数量写「示例假设」），引出缺口 --></p>
+    <figure class="fig">
+      <div class="figbox"><!-- 总图 svg：一条因果链或几条路并排；读者看图回答哪个问题，先想清再画 --></div>
+      <figcaption><b>读法：</b><!-- 箭头的意思，从哪读到哪 --></figcaption>
+    </figure>
+    <p><!-- 收束：缺口是什么，并交给下一节 --></p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ROADS</p>
+    <h2><!-- 各条路各自怎么应对：一句带结论的话 --></h2>
+    <p class="lead"><!-- 承接上一节的缺口，点出枢纽 --></p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th></th><!-- 各条路 --></tr></thead>
+      <tbody><!-- 行是比较维度，列是各条路；每行答同一个问题 --></tbody>
+    </table>
+    <p><!-- 收束：从表里抓出一条线，交给下一节 --></p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">COST</p>
+    <h2><!-- 每条路换来的是什么麻烦：一句带结论的话 --></h2>
+    <p class="lead"><!-- --></p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span><!-- 一个点一张卡 --></h3>
+        <p><!-- 段落短，一张卡一个意思 --></p>
+      </div>
+    </div>
+    <p><!-- 收束 --></p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2><!-- 怎么挑：看你愿意把什么放在哪里 --></h2>
+    <p class="lead"><!-- 下表是按前文机制推出的倾向，不是定论；每一行的「因为」回指前文 --></p>
+    <table class="tbl">
+      <thead><tr><th>你的情况</th><th>倾向</th><th>因为</th></tr></thead>
+      <tbody><!-- --></tbody>
+    </table>
+    <p><!-- 选之前最该问自己的几件事 --></p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li><!-- 依据取自哪些官方文档与版本；官方沉默处；归纳与转述；范围 --></li>
+      </ul>
+    </footer>
+  </div>
+</section>
