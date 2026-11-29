@@ -9,6 +9,7 @@
 """
 import importlib.util
 import pathlib
+import re
 import tempfile
 import unittest
 
@@ -403,6 +404,106 @@ class TreeRules(unittest.TestCase):
         problems = build.check_tree(build.PAGES, build.BRANCHES,
                                     lambda n: build.read(build.SRC / f'{n}.body.html'))
         self.assertEqual(problems, [])
+
+
+class PageDescription(unittest.TestCase):
+    """每个已登记页面都要有描述（meta description 与 og:description 共用）：desc 优先，叶回退到 blurb。"""
+
+    P = build.Page
+
+    def test_root_trunk_aux_without_desc_are_reported_by_name(self):
+        for role in ('root', 'trunk', 'aux'):
+            with self.subTest(role):
+                problems = build.check_descriptions({'pg-x': self.P('标题', role, None, None)})
+                self.assertEqual(len(problems), 1)
+                self.assertIn('pg-x', problems[0])
+
+    def test_desc_field_satisfies_the_rule(self):
+        self.assertEqual(build.check_descriptions({'pg-x': self.P('标题', 'aux', None, None, '', '一句话')}), [])
+
+    def test_leaf_falls_back_to_blurb(self):
+        self.assertEqual(build.check_descriptions({'pg-x': self.P('标题', 'leaf', 'tr', None, '读完能回答')}), [])
+
+    def test_whitespace_only_counts_as_missing(self):
+        self.assertTrue(build.check_descriptions({'pg-x': self.P('标题', 'aux', None, None, '', '  ')}))
+
+    def test_real_pages_all_have_description(self):
+        self.assertEqual(build.check_descriptions(build.PAGES), [])
+
+
+class HeadMeta(unittest.TestCase):
+    """<head> 里的描述与 og: 标签：内容转义，URL 只出现在 content 里，路径不带 .html。"""
+
+    P = build.Page
+    PG = P('标题 <甲>', 'trunk', 'x', None, '', '读完能回答"乙" & 丙')
+
+    def test_description_meta_is_escaped(self):
+        out = build.head_meta('01-overview', self.PG)
+        self.assertIn('<meta name="description" content="读完能回答&quot;乙&quot; &amp; 丙">', out)
+
+    def test_og_tags(self):
+        out = build.head_meta('01-overview', self.PG)
+        self.assertIn('<meta property="og:title" content="标题 &lt;甲&gt;">', out)
+        self.assertIn('<meta property="og:description" content="读完能回答&quot;乙&quot; &amp; 丙">', out)
+        self.assertIn('<meta property="og:type" content="website">', out)
+        self.assertIn(f'<meta property="og:url" content="{build.SITE_URL}/01-overview">', out)
+
+    def test_index_url_is_site_root(self):
+        out = build.head_meta('00-index', self.P('入口', 'root', None, None, '', '描述'))
+        self.assertIn(f'<meta property="og:url" content="{build.SITE_URL}/">', out)
+
+    def test_og_url_has_no_html_suffix(self):
+        self.assertNotIn('.html', build.head_meta('01-overview', self.PG))
+
+    def test_no_canonical_no_image(self):
+        out = build.head_meta('01-overview', self.PG)
+        self.assertNotIn('canonical', out)
+        self.assertNotIn('og:image', out)
+
+    def test_site_url_is_one_https_origin_without_trailing_slash(self):
+        self.assertTrue(build.SITE_URL.startswith('https://'))
+        self.assertFalse(build.SITE_URL.endswith('/'))
+
+    def test_url_only_appears_inside_meta_content(self):
+        out = build.render('00-index')
+        hits = list(re.finditer(re.escape(build.SITE_URL), out))
+        self.assertTrue(hits)
+        for m in hits:
+            self.assertEqual(out[m.start() - len('content="'):m.start()], 'content="')
+
+    def test_every_real_page_has_description_and_og(self):
+        for name in build.PAGES:
+            with self.subTest(name):
+                out = build.render(name)
+                self.assertEqual(out.count('name="description"'), 1)
+                for prop in ('og:title', 'og:description', 'og:type', 'og:url'):
+                    self.assertEqual(out.count(f'property="{prop}"'), 1)
+
+
+class MainLandmark(GuardCase):
+    """每页恰好 1 个 <main> 地标：模板统一包一层，正文不得自带。"""
+
+    def test_body_is_wrapped_in_one_main(self):
+        out = self.render(body='<p>ok</p>')
+        self.assertEqual(out.count('<main>'), 1)
+        self.assertEqual(out.count('</main>'), 1)
+        self.assertIn('<main>\n<p>ok</p>\n</main>', out)
+
+    def test_body_with_its_own_main_is_blocked(self):
+        self.assertBlocked(body='<main><p>x</p></main>')
+        self.assertBlocked(body='<MAIN id="m"><p>x</p></MAIN>')
+
+
+
+class RealMain(unittest.TestCase):
+    """真实页面：每页恰好 1 个 <main> 地标。"""
+
+    def test_every_real_page_has_exactly_one_main(self):
+        for name in build.PAGES:
+            with self.subTest(name):
+                out = build.render(name)
+                self.assertEqual(len(re.findall(r'<main[\s>]', out)), 1)
+                self.assertEqual(out.count('</main>'), 1)
 
 
 class NotFoundCopy(unittest.TestCase):
