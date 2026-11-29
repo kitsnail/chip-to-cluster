@@ -11,11 +11,11 @@
   </div>
 </section>
 
-<section class="sec">
+<section class="sec" id="backend">
   <div class="wrap">
     <p class="label">START</p>
     <h2>起点：先给训练场景，再追网络缺口</h2>
-    <p class="lead">本文设定训练 Pod 持续做集合通信，计算流量采用 RoCE；下文按<b>网卡</b>、<b>地址</b>、<b>路由</b>三类对象组织问题：网卡拆成“第一块怎么接”和“要不要再加”，再依次追地址和路由，形成四个决定。D4 以 D2 选了「加」为前提。</p>
+    <p class="lead">本文设定训练 Pod 持续做集合通信，计算流量采用 RoCE（InfiniBand、RoCE、普通以太网三条路怎么选，见知识点 <a href="note-roce.html">后端网络选型</a>）；下文按<b>网卡</b>、<b>地址</b>、<b>路由</b>三类对象组织问题：网卡拆成“第一块怎么接”和“要不要再加”，再依次追地址和路由，形成四个决定。D4 以 D2 选了「加」为前提。</p>
     <figure class="fig">
       <div class="figbox wide">
 <!--FIG1:begin-->

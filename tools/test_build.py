@@ -200,6 +200,7 @@ class TreeRender(unittest.TestCase):
     def test_unattached_leaf_is_marked(self):
         out = self.tree()
         self.assertIn('待挂接', out)
+        self.assertIn('已写成，还没归到某个枝', out)  # 标记自带说明，入口页不再需要固定提示块
         self.assertGreater(out.index('l3.html'), out.index('待挂接'))
         self.assertNotIn('待挂接', self.tree(pages={k: v for k, v in self.PAGES.items() if k != 'l3'}))
 
