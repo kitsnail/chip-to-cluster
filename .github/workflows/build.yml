@@ -19,7 +19,8 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version-file: .python-version
+          # 不用 .python-version：Cloudflare 构建镜像会读它并安装该版本（ADR-0013）
+          python-version: '3.13'
 
       - uses: actions/setup-node@v4
         with:
