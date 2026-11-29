@@ -40,7 +40,7 @@ PAGES = {
     '01-overview': Page('训练集群的 Pod 网络：缺口链全貌', 'trunk', '00-index', None),
     'notes':       Page('知识点', 'aux', None, None),
     'note-sriov':  Page('SR-IOV：一块物理网卡怎么变成很多块', 'leaf', '01-overview', 'd2'),
-    'note-roce':   Page('训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选', 'leaf', '01-overview', None),
+    'note-roce':   Page('训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选', 'leaf', '01-overview', 'backend'),
     'note-gdr':    Page('GPUDirect RDMA：为什么 GPU 的数据最好别在主机内存里落一脚', 'leaf', '01-overview', 'accept'),
     '404':         Page('404 · 页面不存在', 'aux', None, None),
 }
@@ -48,6 +48,7 @@ PAGES = {
 # 枝：干页名 -> {锚点 id: 枝名}。锚点 id 必须真实存在于该干页正文里（守卫检查）。
 BRANCHES = {
     '01-overview': {
+        'backend': '起点设定：计算流量走哪种后端网络',
         'd1': 'D1 第一块网卡怎么接',
         'd2': 'D2 要不要附加网卡，加哪一种',
         'd3': 'D3 地址从哪来',
@@ -135,7 +136,7 @@ def render_tree(pages, branches):
             out.append('      </li>')
         loose = [(n, pg) for n, pg in leaves if not pg.branch]
         if loose:
-            out.append('      <li class="loose"><span class="pill bad">待挂接</span>')
+            out.append('      <li class="loose"><span class="pill bad">待挂接</span> <span class="tree-meta">已写成，还没归到某个枝</span>')
             out.append('        <ul class="leaves">')
             for n, pg in loose:
                 out.append(f'          <li>{link(n, pg.title)}</li>')
