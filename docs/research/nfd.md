@@ -2,7 +2,7 @@
 
 - 支撑页面：`note-nfd`
 - 取用日期：2026-11-30
-- 上游版本：Node Feature Discovery 官方文档 stable 版（页头标 v0.20.1；介绍页写兼容 Kubernetes v1.24+；文档里没有 alpha/beta 之类的成熟度标注，页面不写成熟度）：《Introduction》《Quick start》《NFD-Worker》《NFD-Master》《Customization guide》《Worker configuration reference》六页；Kubernetes 官方文档《Assigning Pods to Nodes》《Taints and Tolerations》两页（节点标签、nodeSelector、污点的定义，两页均无 Feature state 标注）。八份均为取用日期当日抓取。
+- 上游版本：Node Feature Discovery 官方文档 stable 版（页头标 v0.20.1；介绍页写兼容 Kubernetes v1.24+；文档里没有 alpha/beta 之类的成熟度标注，页面不写成熟度）：《Introduction》《Quick start》《NFD-Worker》《NFD-Master》《Customization guide》《Worker configuration reference》六页；Kubernetes 官方文档《Assigning Pods to Nodes》《Taints and Tolerations》两页（节点标签、nodeSelector、污点的定义，两页均无 Feature state 标注）。八份均为取用日期当日抓取；两份 Kubernetes 文档属该站当前版 v1.37（页面导航的版本选择器把 v1.37 指向主站 kubernetes.io，v1.36 及更早指向 v1-36.docs.kubernetes.io 归档子域；2026-11-30 实测归档子域可访问，v1-37 子域不存在）。
 - 中心问题：节点上的硬件特征，怎样变成调度器能按名字选中的标签，谁做、多久更新一次？
 - 逻辑线：缺口链。枢纽：「检测与改 Node 对象分开：nfd-worker 只把检测结果发布成 NodeFeature 对象，由 nfd-master 去改节点标签」（依据第 4、5、11 行：官方原文就是这样分工的，不是本站归纳；「只」字出自「worker 发布、master 实际打标签」两句并列，官方没有写「worker 不改 Node 对象」，页面写「由 nfd-master 实际打标签」，不写「只」）。缺口依次是：谁来报告节点上有什么（检测）→ 报上来的怎么变成标签（打标签与命名）→ 标签多久更新一次 → Pod 怎么用上它（nodeSelector）→ 与 device plugin 的关系官方没有写分工。先后是本站按「检测、打标签、更新、使用」编排的讲述顺序，官方没有给出这条链。
 - 来源：2026-11-30 按 ADR-0010、ADR-0014 取证，全部是本日重新抓取的官方文档原文（8 份，落盘在本地 scratch，不入库）。S1 取证与 S3 语义核对都由 Haiku 5.5 子代理完成（ADR-0015），S1 与 S3 是不同的会话；S1 另有两次补取证：第 37 至 39 行（快速上手页的 nodeSelector 只出现在 YAML 里，摘录取 YAML 相邻行拼成单行，S2 校验换行与空白折叠后逐字匹配）与第 40 行（NFD 版本，快速上手页第 50 行）。S2 逐字校验由 `verify_sources.py` 完成，40 条全部通过；S3 共 7 个全新的 Haiku 会话，结果 37 条支持、3 条部分。
@@ -87,4 +87,5 @@
 - 版本：NFD 文档站 stable 版，页头标 v0.20.1，快速上手页写明这些步骤部署的是 v0.20.1，在 master 文档里则是开发版本（第 40 行）；介绍页写兼容 Kubernetes v1.24+（第 2 行）。文档里没有 alpha、beta 之类的成熟度标注（对介绍页与快速上手页正文搜过 "beta"、"stable"：无命中；"alpha" 只在 NodeFeatureGroups 一处），页面不写成熟度，不写 NFD 的项目归属，也不称它为 Kubernetes 核心特性。
 - 污点：页面如需认「污点」，只用 Kubernetes 页的定义（第 34 至 36 行）。第 35 行原文有「Tolerations allow scheduling but don't guarantee scheduling」的限定，页面如提容忍，须带上这一限定，或不提容忍。
 - 链接目标漂移：NFD 页面网址取自文档站 `stable/` 路径，随新版本发布会指向新版；页脚链接写明取用日期与版本，S6 复查时核对。
+- 链接目标漂移（Kubernetes 文档）：`kubernetes.io/docs/` 始终指向该站当前版，随大版本发布内容会变，且没有带版本的主站路径；页脚写明抓取时的版本（v1.37）与取用日期，S6 复查时用版本选择器核对当前版是否已不是 v1.37，变了就按新版本重新取证。
 - 本站自己的归纳：缺口链的先后、「检测、打标签、更新、使用」四步的划分都是本站概括；「检测与打标签由不同组件完成」这一分工是官方原文（第 4、5、11 行），不是本站归纳，但页面不写「只」。
