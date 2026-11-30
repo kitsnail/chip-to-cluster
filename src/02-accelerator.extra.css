@@ -1,0 +1,5 @@
+/* 02-accelerator 专属样式：七张缺口卡片，颜色没有含义，统一用 slate */
+.declist{display:grid; gap:14px; margin:0 0 8px}
+.declist .card{border-left:4px solid var(--slate); padding:14px 20px}
+.declist .card h3{margin:0 0 6px; font-size:16px; line-height:1.4}
+.declist .card h3 .dc{font-family:var(--mono); font-size:12px; font-weight:700; color:#fff; background:var(--slate); border-radius:5px; padding:1px 8px; margin-right:9px; vertical-align:1px}
