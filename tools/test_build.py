@@ -4,7 +4,7 @@
 用法:
     python3 -I tools/test_build.py          # 或 npm test
 
-守卫是「零 <script>、零外部资源」承诺的执行者（ADR-0016：页脚「来源与口径」里的 https 链接是唯一例外），
+守卫是「零 <script>、零外部资源」承诺的执行者（ADR-0016、ADR-0018：https 出处链接是唯一例外，正文外链须是页脚外链的子集），
 所以这里的每个反例都是一种「看起来没写外链、实际会让浏览器去取外部资源」的写法。反例漏拦即测试失败。
 """
 import importlib.util
@@ -113,7 +113,7 @@ def footer(inner):
 
 
 class FooterLinks(GuardCase):
-    """ADR-0016：只有页脚内的 https 链接可以指向站外，其余外部引用照旧拦。"""
+    """ADR-0016：页脚内的 https 出处链接可以指向站外；其余外部引用照旧拦。正文外链的子集规则见 BodySourceLinks（ADR-0018）。"""
 
     ALLOWED = {
         '页脚内 https 链接': footer('<a href="https://kubernetes.io/docs/a/">《A》</a>'),
@@ -181,6 +181,75 @@ class FooterLinks(GuardCase):
             with self.subTest(path.name):
                 text = re.sub(r'<!--.*?-->', '', path.read_text(encoding='utf-8'), flags=re.S)
                 self.assertEqual(build.find_violations(text), [])
+
+
+class BodySourceLinks(GuardCase):
+    """ADR-0018：正文可以挂出处链接，但正文的每个站外 https 链接网址都必须出现在页脚的 <a href> 里（按完整网址精确比较）。"""
+
+    URL = 'https://a.example/x'
+    F = footer(f'<a href="{URL}">A</a>')  # 页脚里有同一个网址
+
+    ALLOWED = {
+        '正文链接的网址在页脚有': '<p><a href="https://a.example/x">A</a></p>' + F,
+        '页脚在正文之前': F + '<p><a href="https://a.example/x">A</a></p>',
+        '正文链接大写标签': '<P><A HREF="https://a.example/x">A</A></P>' + F,
+        '正文链接单引号属性': "<p><a href='https://a.example/x'>A</a></p>" + F,
+        '正文链接无引号': '<p><a href=https://a.example/x>A</a></p>' + F,
+        '正文链接等号两侧有空白': '<p><a  href = "https://a.example/x" >A</a></p>' + F,
+        '正文链接带 rel': '<p><a href="https://a.example/x" rel="noopener">A</a></p>' + F,
+        '正文两个链接都在页脚': '<p><a href="https://a.example/x">A</a><a href="https://b.example/y">B</a></p>'
+                              + footer('<a href="https://a.example/x">A</a>；<a href="https://b.example/y">B</a>'),
+        '页脚独有的链接照常': F + '<p>正文没有链接</p>',
+        '正文站内链接照常': '<p><a href="note-roce.html">r</a></p>' + F,
+        '正文提到网址的文字': '<p>出处见页脚，网址 https://a.example/x 不作链接</p>' + F,
+    }
+
+    BLOCKED = {
+        '正文链接不在页脚（页脚为空）': ('<p><a href="https://a.example/x">A</a></p>', 'https://a.example/x'),
+        '正文链接不在页脚（页脚另有网址）': ('<p><a href="https://a.example/x">A</a></p>'
+                                       + footer('<a href="https://b.example/y">B</a>'), 'https://a.example/x'),
+        '正文网址是页脚网址的前缀': ('<p><a href="https://a.example/x">A</a></p>'
+                                  + footer('<a href="https://a.example/x/y">Y</a>'), 'https://a.example/x'),
+        '页脚网址是正文网址的前缀': ('<p><a href="https://a.example/x/y">Y</a></p>'
+                                  + footer('<a href="https://a.example/x">A</a>'), 'https://a.example/x/y'),
+        '正文网址只差片段': ('<p><a href="https://a.example/x#top">A</a></p>' + F, 'https://a.example/x#top'),
+        '正文链接在页脚关闭之后': (footer('<a href="a.html">a</a>') + F + '<p><a href="https://b.example/y">B</a></p>', 'https://b.example/y'),
+        # 伪造的 <footer>：浏览器不把这些元素里的 footer 当页脚，所以里面的链接不算页脚链接
+        **{f'{tag} 里的伪造 footer 不算页脚':
+           (f'<{tag}><footer><a href="https://a.example/x">A</a></footer></{tag}>'
+            f'<p><a href="https://a.example/x">A</a></p>', 'https://a.example/x')
+           for tag in ('textarea', 'title', 'noscript', 'xmp', 'noembed', 'noframes',
+                       'template', 'select', 'svg', 'math')},
+        'textarea 里未闭合的伪造 footer 不影响真页脚判定': (
+            '<textarea><footer></textarea>' + F + '<p><a href="https://b.example/y">B</a></p>', 'https://b.example/y'),
+        '伪造 footer 不能让正文链接算作页脚': (
+            '<svg><footer></svg>' + '<p><a href="https://b.example/y">B</a></p>' + footer('<a href="https://a.example/x">A</a>'), 'https://b.example/y'),
+        '正文 http 链接（即使页脚有）': ('<p><a href="http://a.example/x">A</a></p>' + F, 'http://a.example/x'),
+        '正文协议相对链接': ('<p><a href="//a.example/x">A</a></p>' + F, '//a.example/x'),
+        '正文 img src': ('<img src="https://a.example/a.png" alt="">' + F, 'https://a.example/a.png'),
+        '正文 link': ('<link rel="stylesheet" href="https://a.example/a.css">' + F, 'https://a.example/a.css'),
+        '正文 iframe': ('<iframe src="https://a.example/"></iframe>' + F, None),
+        '正文 script': ('<script>1</script>' + F, None),
+        '正文行内 style url': ('<p style="background:url(https://a.example/a.png)">x</p>' + F, None),
+        '正文 form action': ('<form action="https://a.example/post"></form>' + F, 'https://a.example/post'),
+        '正文 ping': ('<p><a href="https://a.example/x" ping="https://b.example/p">A</a></p>' + F, 'https://b.example/p'),
+        '正文 javascript 链接': ('<p><a href="javascript:alert(1)">A</a></p>' + F, None),
+        '正文 meta refresh': ('<meta http-equiv="refresh" content="0; url=https://a.example/">' + F, 'https://a.example/'),
+    }
+
+    def test_allowed(self):
+        for label, body in self.ALLOWED.items():
+            with self.subTest(label):
+                self.assertIn(body, self.render(body=body))
+
+    def test_blocked_names_page_and_url(self):
+        for label, (body, url) in self.BLOCKED.items():
+            with self.subTest(label):
+                with self.assertRaises(SystemExit) as cm:
+                    self.render(body=body)
+                self.assertIn(PAGE, str(cm.exception))
+                if url is not None:
+                    self.assertIn(url, str(cm.exception))
 
 
 class CssBlocked(GuardCase):
