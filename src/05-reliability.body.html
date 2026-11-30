@@ -1,0 +1,190 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">全景</p>
+    <h1>可观测与可靠性：设备与节点出问题时，发现、摘除、恢复是三段，各归不同的机制</h1>
+    <p class="sub">训练跑几天到几周，卡会坏、节点会掉、任务会卡在半路。出事的时候，有什么能被看见、谁把坏的那台摘掉、任务是不是从头再来？配置层的事——配好了却不出声地变慢——归<a href="01-overview.html#accept">验收关</a>那一页，本页只讲运行期真的出错。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>三段接得上，任务才不从头开始：信号归设备软件，判定与摘除归控制面，恢复归训练脚本与上层控制器；三段分属三处，任何一段空着，另两段都白做。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认四个词</h2>
+    <p class="lead">这条链上有四个词贯穿全页。这里只给名字和一句话，后文每个词都在被需要的地方再展开一次。</p>
+    <div class="grid g2">
+      <div class="card"><h3><span class="n">Xid</span>驱动写进日志的错误标识</h3><p>驱动遇到错误时写一行带编号的消息，编号本身是给这类事件的标识符，官方另有一份目录逐条给出处置。</p></div>
+      <div class="card teal"><h3><span class="n">condition</span>节点状态里的一个判断项</h3><p>Node 对象的 <code>.status</code> 里逐项写该节点各项能力成立与否，Ready 是其中一项；它是「判定」落地的地方。</p></div>
+      <div class="card"><h3><span class="n">taint</span>挂在节点上的排斥标记</h3><p>节点被打上标记后，不容忍它的 Pod 就落不下去、或者被赶走；控制面按 condition 自动打。</p></div>
+      <div class="card teal"><h3><span class="n">checkpoint</span>进度落盘的那一份</h3><p>训练自己按期写出的一份状态；被摘掉之后，重跑只能退回最近这一份。</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">FIGURE</p>
+    <h2>总图：信号、判定与摘除、恢复，断在哪一段就停在哪一段</h2>
+    <p class="lead">下图把出事之后的处理排成三格。顶部两条带先划出分工：左半属配置层，右半是本页。每格上半是缺口，下半是谁接手，最下一行是它给下一段留下了什么。</p>
+    <figure class="fig">
+      <div class="figbox wide">
+<svg viewBox="0 0 1000 430" role="img" aria-label="出事之后的处理分三段，从左到右：有没有信号、有没有人判定与动手、任务接着跑吗。每格上半写缺口，下半写谁接手，最下一行写它给下一段留下什么。顶部标出配置层归验收关、运行期归本页" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ah05" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#64748b"/></marker></defs>
+<rect x="1" y="2" width="498" height="52" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="16" y="26" font-size="13.5" fill="#475569" font-weight="700">配置层：配好之后仍然静默降级</text>
+<text x="16" y="46" font-size="12" fill="#64748b">四类都在验收关那一页，本页只引链接、不重讲</text>
+<rect x="501" y="2" width="498" height="52" rx="10" fill="#eef2ff" stroke="#c7d2fe" stroke-width="1.5"/>
+<text x="518" y="26" font-size="13.5" fill="#4f46e5" font-weight="700">运行期：设备真的坏了、节点真的掉了</text>
+<text x="518" y="46" font-size="12" fill="#4f46e5">本页讲这一段：信号 → 判定与摘除 → 恢复</text>
+<line x1="500" y1="54" x2="500" y2="90" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah05)"/>
+<text x="512" y="78" font-size="12.5" fill="#be123c" font-weight="700">只有右边这条属于本页</text>
+<rect x="1" y="96" width="326" height="318" rx="10" fill="#fff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="1" y="96" width="326" height="34" rx="9" fill="#475569" stroke="#475569" stroke-width="1"/>
+<text x="164" y="118" font-size="14" fill="#fff" font-weight="700" text-anchor="middle">1 有没有信号</text>
+<text x="16" y="156" font-size="12.5" fill="#0f172a">设备坏掉时不会有通知。</text>
+<text x="16" y="176" font-size="12.5" fill="#0f172a">信号深浅不同：有的随手一条命令</text>
+<text x="16" y="196" font-size="12.5" fill="#0f172a">就能读，有的要一直开着进程。</text>
+<line x1="12" y1="212" x2="316" y2="212" stroke="#e2e8f0" stroke-width="1"/>
+<text x="16" y="232" font-size="11" fill="#64748b">谁来接</text>
+<text x="16" y="254" font-size="12.5" fill="#475569" font-weight="700">内核日志里的 Xid 行，要 grep</text>
+<text x="16" y="274" font-size="12.5" fill="#475569" font-weight="700">nvidia-smi 的 -q 与 event-log</text>
+<text x="16" y="294" font-size="12.5" fill="#475569" font-weight="700">DCGM 的字段 watch → exporter</text>
+<text x="16" y="314" font-size="12.5" fill="#475569" font-weight="700">XID 目录：每条带一个处置动作</text>
+<text x="16" y="342" font-size="11" fill="#64748b">留给下一段</text>
+<rect x="12" y="350" width="304" height="52" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="22" y="371" font-size="12.5" fill="#334155">看得见不等于有人判定；volatile 计数</text>
+<text x="22" y="391" font-size="12.5" fill="#334155">还会被重置，0 不等于历史干净。</text>
+<line x1="329" y1="240" x2="344" y2="240" stroke="#64748b" stroke-width="1.8" marker-end="url(#ah05)"/>
+<rect x="337" y="96" width="326" height="318" rx="10" fill="#fff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="337" y="96" width="326" height="34" rx="9" fill="#475569" stroke="#475569" stroke-width="1"/>
+<text x="500" y="118" font-size="14" fill="#fff" font-weight="700" text-anchor="middle">2 有没有人判定、谁动手</text>
+<text x="352" y="156" font-size="12.5" fill="#0f172a">除非有人把信号收成判定，否则它</text>
+<text x="352" y="176" font-size="12.5" fill="#0f172a">只是一行日志；判定要写成对象，</text>
+<text x="352" y="196" font-size="12.5" fill="#0f172a">动作才有人执行。</text>
+<line x1="348" y1="212" x2="652" y2="212" stroke="#e2e8f0" stroke-width="1"/>
+<text x="352" y="232" font-size="11" fill="#64748b">谁来接</text>
+<text x="352" y="254" font-size="12.5" fill="#475569" font-weight="700">kubelet 把 condition 写进 Node</text>
+<text x="352" y="274" font-size="12.5" fill="#475569" font-weight="700">控制面按 condition 加 taint</text>
+<text x="352" y="294" font-size="12.5" fill="#475569" font-weight="700">设备插件把可分配数调低</text>
+<text x="352" y="314" font-size="12.5" fill="#475569" font-weight="700">NPD 收成条件，NVSentinel 按规则摘</text>
+<text x="352" y="342" font-size="11" fill="#64748b">留给下一段</text>
+<rect x="348" y="350" width="304" height="52" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="358" y="371" font-size="12.5" fill="#334155">判定落到对象上之后，动作分两档：</text>
+<text x="358" y="391" font-size="12.5" fill="#334155">只挡新 Pod，或者把已在跑的赶走。</text>
+<line x1="665" y1="240" x2="680" y2="240" stroke="#64748b" stroke-width="1.8" marker-end="url(#ah05)"/>
+<rect x="673" y="96" width="326" height="318" rx="10" fill="#fff" stroke="#e2e8f0" stroke-width="1.5"/>
+<rect x="673" y="96" width="326" height="34" rx="9" fill="#475569" stroke="#475569" stroke-width="1"/>
+<text x="836" y="118" font-size="14" fill="#fff" font-weight="700" text-anchor="middle">3 任务接着跑吗</text>
+<text x="688" y="156" font-size="12.5" fill="#0f172a">Pod 会被重建，但重建是从头开始。</text>
+<text x="688" y="176" font-size="12.5" fill="#0f172a">「接着跑」只来自 checkpoint，而它</text>
+<text x="688" y="196" font-size="12.5" fill="#0f172a">由训练脚本自己写。</text>
+<line x1="684" y1="212" x2="988" y2="212" stroke="#e2e8f0" stroke-width="1"/>
+<text x="688" y="232" font-size="11" fill="#64748b">谁来接</text>
+<text x="688" y="254" font-size="12.5" fill="#475569" font-weight="700">Job 给重试预算与退避</text>
+<text x="688" y="274" font-size="12.5" fill="#475569" font-weight="700">脚本按期写 checkpoint</text>
+<text x="688" y="294" font-size="12.5" fill="#475569" font-weight="700">上层在 gang 失败与换节点之间挑</text>
+<text x="688" y="314" font-size="12.5" fill="#475569" font-weight="700">DCP 让另一种拓扑也读得回分片</text>
+<text x="688" y="342" font-size="11" fill="#64748b">留给下一段</text>
+<rect x="684" y="350" width="304" height="52" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="694" y="371" font-size="12.5" fill="#334155">粒度由 checkpoint 的间隔决定；</text>
+<text x="694" y="391" font-size="12.5" fill="#334155">反复失败最后靠重试预算收口。</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>从左到右是三段，箭头是本站的讲法，不是官方给的流程：上一段留下的问题就是下一段要接的活。每格下半是接手者，最下一行写它给下一段留了什么。顶部两条带是分工——左边四类静默降级在验收关那一页，右边才属本页。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">WALKTHROUGH</p>
+    <h2>从坏卡到接着跑：三格各补一道缺口</h2>
+    <p class="lead">三格的根是同一句话：坏掉的东西自己不会举手。下面三格分别处理这条链上的三件事，每格都写明补法能到哪、到哪儿为止。</p>
+    <div class="declist">
+<div class="card" id="signal">
+  <h3><span class="dc">1</span>设备出错时，什么能被看见</h3>
+  <p class="dep"><b>缺口</b>　卡坏了不会通知任何人。信号是有的，但深浅不同：有的随手一条命令就读到，有的要一直开着采集进程，有的要先有一份目录才知道读到的那行是什么意思。</p>
+  <p><b>补法</b>　最浅的一层是日志。Linux 上 Xid 先写进内核日志缓冲区，再按发行版进 journal 落到 <code>/var/log/messages</code> 或 <code>/var/log/syslog</code> 这类文件，用 <code>NVRM: Xid</code> 做字符串就能 grep 全部；第一条 Xid 之前有一行写着该卡的 GUID 与设备 ID，其后每条 Xid 行都带设备 ID、标识符与相关信息——编号只有配上这两样才指得到具体一张卡。同一层还有 <code>nvidia-smi</code>：<code>-q</code> 一次输出整套属性、不支持项标 N/A，退休页与重映射行另有专门查询，ECC 计数分 volatile 与 aggregate 两个尺度，<code>event-log</code> 显示驱动加载以来的事件，<code>-l</code> 循环时把休眠期间碰到的 ECC 或 Xid 事件打出来。代价在这一层就有：Linux 上没有活跃客户端时 volatile 计数会被重置，随手读到的 0 不能当历史干净。</p>
+  <p>要连续盯，得换一层。DCGM 的健康监控模块用被动的字段 watch 盯 PCIe、显存这些地方的状况，识别出来就报成 warning 或 error；字段是带元数据的数字 ID，字段清单只是元数据目录、不是一次硬件探测，同一个实体与字段只采一条流、多个客户端共用。它分得清楚被动与主动：健康 watch 在应用照常跑的时候找事故，要跑专属测试的是诊断模块。往外出的时候由 exporter 接：把 DCGM 的指标以 Prometheus 文本格式暴露在 <code>:9400</code> 的 <code>/metrics</code>，采集哪些由一份三列 collector CSV 定，间隔由 <code>-c</code> 定，不给 remote 参数就在进程内起一个 host engine；谁去抓是 Prometheus 那边的事。</p>
+  <p>最深一层是读懂。Xid 目录按事件逐条收，每条给出适用性、触发条件与租户侧动作，动作写成 RESET_GPU、RESTART_APP、CONTACT_SUPPORT 这样的抽象键；同时出现多条时按解析策略表取第一条匹配的规则。它把「消息报出来的严重度」与「条件本身的严重度」分成两个字段，两栏要分开看。</p>
+  <p><b>边界</b>　本格只写信号能被谁读到、各付什么代价；哪条该报警、门限取多少属监控系统配置。逐条读法要翻目录，光看编号猜不出处置。</p>
+</div>
+<div class="card" id="isolate">
+  <h3><span class="dc">2</span>谁判定不健康，动作又分几档</h3>
+  <p class="dep"><b>缺口</b>　有人看见了不等于有人说了算。「不健康」得先落成一个对象，动作才有地方挂；而动作本身轻重差着档，轻的只挡住新来的，重的才把已经在跑的赶走。</p>
+  <p><b>补法</b>　判定落在 Node 对象的 <code>.status</code> 里，由 kubelet 负责创建与更新。Ready 为 True 是健康、可接受 Pod，为 False 是不健康且不再接受，Unknown 是控制面在 node-monitor-grace-period（默认 50 秒）内没收到这条节点的消息；另有 DiskPressure、MemoryPressure、PIDPressure 三条表示对应压力，NetworkUnavailable 表示网络没配对。kubelet 按 <code>--node-status-update-frequency</code> 提交状态，心跳另有一条 Lease 对象的路。之后是 node controller：节点不可达时它把 Ready 置成 Unknown，默认等了 5 分钟才发第一个驱逐请求，同时给节点打上对应问题的 taint，让调度器避开。</p>
+  <p>taint 的三种效果作用点不同，这条轻重线就在这里。NoSchedule 只挡新 Pod，在跑的留下；PreferNoSchedule 是软版本；NoExecute 把不容忍的 Pod 立即赶走。带 tolerationSeconds 的容忍在时限到期后由 node lifecycle controller 驱逐，而系统自动给 not-ready 与 unreachable 加上的容忍值是 300 秒。控制面靠 node controller 按 condition 打 NoSchedule 效果的 taint，调度器看的是 taint、不看 condition；故障恢复后 kubelet 或 node controller 会把 taint 摘掉。</p>
+  <p>设备这一侧的动作更轻。设备插件用流式的 ListAndWatch 在状态变化或设备消失时返回新列表，设备一旦被标为不健康，kubelet 就把该资源在这台节点上的可分配数调低——capacity 计数不变，已经分给坏设备的 Pod 仍然算在它头上，调低只为反映还能排几个新 Pod。</p>
+  <p>人要摘一台机器时走 drain：先把节点标成不可调度并打上 unschedulable taint，再经 Eviction API 安全驱逐，容器优雅终止、并尊重 PDB；会让健康副本跌破预算的驱逐被阻塞，连并发 drain 也一样，默认还会跳过节点上那些杀不掉的系统 Pod，DaemonSet 管的必须显式加 <code>--ignore-daemonsets</code>、且要等节点真的移出集群才走。PDB 用 minAvailable 或 maxUnavailable 写，两者只能取一个，可写整数或百分比；写到零自愿驱逐时，跑着不可驱逐 Pod 的节点永远 drain 不完。</p>
+  <p>还有一档根本不看 PDB：内存、磁盘空间、inode 不足时 kubelet 自己主动杀 Pod，硬阈值没有宽限期、触及即刻终止，排序只看是否超出 requests 与优先级、不看 QoS 类。</p>
+  <p><b>边界</b>　本格只写判定落在哪、动作分几档。把日志收成条件、再按 CEL 规则自动 cordon、drain、做 GPU 复位或重启的整条流水线（NPD 到 NVSentinel 这类）只点到，规则写法不展开；真正让节点回来的是修复，也不在本页。</p>
+</div>
+<div class="card" id="resume">
+  <h3><span class="dc">3</span>摘掉之后，任务怎么接着跑</h3>
+  <p class="dep"><b>缺口</b>　Pod 会被重建，但重建是从头开始，不是接着跑。谁负责存进度、谁负责重启、谁决定收手，是三件不同的事。</p>
+  <p><b>补法</b>　「接着跑」只有一条路：把进度写进 checkpoint，再把它读回来，而这两头都得脚本自己实现。丢掉多少由存盘间隔决定——官方示例每个 epoch 存一次，最坏丢一整个 epoch；续跑靠从 state 里取回的 epoch 加一之后继续。分布式检查点让多个 rank 并行读写，每个检查点至少每个 rank 一个文件；读分片张量时每个 rank 只取本地分片所需的那部分，载入期还允许重分片，所以一种拓扑下存的能在另一种拓扑里读回来；代价是各 rank 的 state_dict 键必须一致，不一致会挂住或报错。</p>
+  <p>重启这件事归上层。Job 在 Pod 失败或被删时新建 Pod，间隔按 10s、20s、40s 这样指数退避、封顶十分钟，<code>backoffLimit</code> 默认 6，一到就把 Job 标失败并终止还在跑的 Pod；<code>podFailurePolicy</code> 能按容器退出码与 Pod 条件挑，FailJob 直接标失败，Ignore 不计次数并补一个。torchrun 那一层，k 个 worker 失败就把全部 worker 停掉重生，次数受 <code>max_restarts</code> 限制；agent 失败只算一个本地 worker 组的失败，是整个 job 一起失败还是换节点，交给上层的 job manager；失败或成员变化时活着的 worker 立刻被杀，所以必须自己存；开弹性时 WORLD_SIZE 会跟着变，不能硬编码。</p>
+  <p><b>边界</b>　本格只写谁存、谁重启、谁收手。checkpoint 该落在哪一层存储见<a href="note-dataset-checkpoint.html">数据集读与 checkpoint 写</a>，设备侧的健康判定见上一格；间隔取多少官方没有规定。</p>
+</div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">REFERENCE</p>
+    <h2>速查：想知道的事，看三格里的哪一格</h2>
+    <table class="tbl nowrap-1">
+      <thead><tr><th>想知道的事</th><th>看哪一格</th></tr></thead>
+      <tbody>
+        <tr><td>一张卡报错了，那行日志在哪、怎么读出是哪张卡</td><td><a href="#signal">1 设备出错时，什么能被看见</a></td></tr>
+        <tr><td>怎么不靠人盯就持续取到设备侧的读数</td><td><a href="#signal">1 设备出错时，什么能被看见</a></td></tr>
+        <tr><td>节点不健康以后，谁把它标出来、标在哪个字段</td><td><a href="#isolate">2 谁判定不健康，动作又分几档</a></td></tr>
+        <tr><td>哪些动作只挡新 Pod、哪些会把在跑的清走</td><td><a href="#isolate">2 谁判定不健康，动作又分几档</a></td></tr>
+        <tr><td>摘机器的时候，怎么不一刀把整组任务全打掉</td><td><a href="#isolate">2 谁判定不健康，动作又分几档</a></td></tr>
+        <tr><td>任务被摘掉以后，进度存在哪、谁让它重来、几次算完</td><td><a href="#resume">3 摘掉之后，任务怎么接着跑</a></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-12-01 取用；Kubernetes 文档取 v1.37（文档站版本选择器所示），PyTorch 文档取 2.15，NVSentinel 取 Latest · v1.34.0，NVIDIA 驱动、DCGM、nvidia-smi 的文档页与节点问题检测的 README 官方没有版本标记，只记取用日期。</li>
+        <li><a href="https://docs.nvidia.com/deploy/xid-errors/working-with-xid-errors.html">《Working with Xid Errors》</a>：Xid 写进内核日志缓冲区的路径、grep 的形状、首条之前的 GUID 与设备 ID、按方向分流的三条处置。</li>
+        <li><a href="https://docs.nvidia.com/deploy/xid-errors/analyzing-xid-catalog.html">《Analyzing Xid Errors with the Xid Catalog》</a>：目录以事件为条目、按优先级取首条匹配规则，以及消息严重度与条件严重度分开看。</li>
+        <li><a href="https://docs.nvidia.com/deploy/nvidia-smi/index.html">《nvidia-smi》</a>：-q 的全量输出与 N/A、event-log 的起点、退休页与重映射行的查询、ECC 的双时间尺度，以及 volatile 计数会被重置。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/dcgm/latest/learn/modules/health-monitoring.html">《Health Monitoring》</a>：健康模块用被动字段 watch 盯 PCIe 与显存、报成 warning 与 error，以及哪些状况算 Failure。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/dcgm/latest/learn/core-services/fields-and-watches.html">《Fields and Watches》</a>：字段是带元数据的数字 ID、清单只是元数据目录，同一实体与字段只采一条流供多客户端共用。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/dcgm/latest/reference/command-line-reference/dcgm-exporter.html">《dcgm-exporter》</a>：默认端口 :9400、/metrics 路径、collector CSV 与采集间隔参数，以及不给 remote 参数时在进程内起 host engine。</li>
+        <li><a href="https://kubernetes.io/docs/reference/node/node-status/">《Node Status》</a>：condition 写在 .status 里由 kubelet 更新、Ready 三个取值与其余几项的含义，以及 Unknown 与 False 分别对应哪条 taint。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/architecture/nodes/">《Nodes》</a>：kubelet 提交状态的频率、两种心跳、node controller 监控健康与置 Unknown，以及等 5 分钟后才发起驱逐。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/">《Taints and Tolerations》</a>：三种 effect 各自的作用点、tolerationSeconds 到期后由生命周期控制器驱逐、系统自动加的那条容忍是 300 秒，以及恢复后摘掉 taint。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/">《Device Plugins》</a>：ListAndWatch 上报状态变化，设备不健康时只调低可分配数、capacity 与已分配的 Pod 不动。</li>
+        <li><a href="https://raw.githubusercontent.com/kubernetes/node-problem-detector/master/README.md">《node-problem-detector》</a>：按规则从系统日志收问题，临时性报 Event、永久性报 NodeCondition，摘除由外部补救系统做。</li>
+        <li><a href="https://docs.nvidia.com/nvsentinel/index.html">《NVSentinel》</a>：cordon、drain 到 break-fix 的流水线，按 CEL 规则摘节点并带断路器，驱逐模式按命名空间分三档。</li>
+        <li><a href="https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/">《Safely Drain a Node》</a>：drain 的 unschedulable 标记、安全驱逐与尊重 PDB、默认跳过的系统 Pod，以及 DaemonSet 必须显式忽略。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/workloads/pods/disruptions/">《Disruptions》</a>：维修排空属自愿中断、PDB 只约束自愿中断，非自愿中断仍计入预算。</li>
+        <li><a href="https://kubernetes.io/docs/tasks/run-application/configure-pdb/">《Specifying a Disruption Budget》</a>：minAvailable 与 maxUnavailable 的写法、二者只能取一，以及写零自愿驱逐时 drain 永不完成。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/">《Node-pressure Eviction》</a>：kubelet 主动杀 Pod 回收资源、硬阈值没有宽限期、不看 QoS 类，也不遵守 PDB。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/workloads/controllers/job/">《Jobs》</a>：失败或被删时新建 Pod、指数退避与十分钟封顶、backoffLimit 默认 6，以及 podFailurePolicy 的 FailJob 与 Ignore。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.15/distributed.checkpoint.html">《Distributed Checkpoint》</a>：按 rank 并行读写、每个检查点至少一个 rank 一个文件、载入期重分片，以及各 rank 键必须一致。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.15/elastic/run.html">《torchrun》</a>：失败即全员停掉重生并受 max_restarts 限制、agent 失败只算本地组失败、活着的 worker 立刻被杀，以及 WORLD_SIZE 会变。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.15/elastic/train_script.html">《Train script》</a>：load 与 save 由脚本自己实现、失败只能退回最近一次 checkpoint、示例按 epoch 存档并从 state.epoch 续跑。</li>
+        <li>三段的划分与从左到右的次序是本站编排：官方没有把 Xid、taint 与 checkpoint 并列成一串，也没有说故障必经这三段。与配置层的分工同样出自本站——静默降级在验收关那一页，本页只链不重讲。</li>
+        <li>页内数字都是文档规定的默认值或示例取值，不是实测：50 秒的 grace period、5 分钟的等待、300 秒的容忍、backoffLimit 默认 6、10s/20s/40s 与十分钟封顶、max-restarts=3、:9400、63 个退役页。本页没有任何实测。</li>
+        <li>Xid 目录本体是可下载的五张工作表，没有随正文落盘：「哪些 Xid 属硬件、哪些属应用」本页只到适用性这一层，具体归类要拿那份表。</li>
+        <li>成员数变化后必须重分片，本页据分布式检查点「载入期重分片」说；elastic 的两页里没有这一句直述，也没有 --snapshot 参数。job 页 v1.37 没有 sidecar 专节，所以 sidecar 怎么让 Pod 保持运行本页未写。</li>
+        <li>哪条信号该报警、门限设多少，属监控系统配置，所引资料不述。checkpoint 的间隔取多少，官方只给示例、不给规定。PDB 的百分比向上取整会超出 maxUnavailable 那条原文有，本页不写取整细节。</li>
+        <li>本页是干页，各机制的用法细节与规则写法留给知识点页。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
