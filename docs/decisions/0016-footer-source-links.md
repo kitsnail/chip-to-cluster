@@ -1,6 +1,6 @@
 # 0016 页脚「来源与口径」可以放原始资料的可点击链接，站外资源仍然一律不取
 
-- 状态：Accepted
+- 状态：Superseded in part by 0018-body-source-links.md（只取代「链接只能放页脚」一条，其余继续有效）
 - 日期：2026-11-30
 - 决策人：kitsnail
 
