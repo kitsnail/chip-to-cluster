@@ -123,6 +123,7 @@ class FooterLinks(GuardCase):
         '页脚内标签大写': '<FOOTER><A HREF="https://a.example/x">A</A></FOOTER>',
         '页脚内站内链接照常': footer('<a href="note-roce.html">r</a>'),
         '页脚内纯文本网址': footer('<code>https://a.example/x</code>'),
+        '页脚内有已闭合的 svg 后接链接': footer('<svg role="img"><title>t</title></svg><a href="https://a.example/x">A</a>'),
     }
 
     BLOCKED = {
@@ -150,6 +151,12 @@ class FooterLinks(GuardCase):
         '页脚里的 meta refresh': footer('<meta http-equiv="refresh" content="0; url=https://a.example/">'),
         '页脚里的 svg use 外链': footer('<svg><use href="https://a.example/i.svg#x"></use></svg>'),
         '页脚里的 xlink:href 外链': footer('<svg><use xlink:href="https://a.example/i.svg#x"></use></svg>'),
+        # 审查发现的绕过：这些元素里的 <footer> 浏览器不当页脚，词法扫描却会当成页脚
+        **{f'{tag} 里的 footer 不算页脚':
+           f'<{tag}><footer></{tag}><p><a href="https://a.example/x">A</a></p></footer>'
+           for tag in ('textarea', 'title', 'noscript', 'xmp', 'noembed', 'noframes',
+                       'template', 'select', 'svg', 'math')},
+        'template 里关闭又在外面开': '<template><footer></template><p><a href="https://a.example/x">A</a></p></footer>',
     }
 
     def test_footer_https_links_pass(self):

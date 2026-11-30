@@ -409,6 +409,10 @@ SRCSET_ATTRS = {'srcset', 'imagesrcset'}
 ALLOWED_SCHEMES = {'data', 'mailto'}
 # 页脚里允许的出处链接：严格 https://，浏览器与脚本对它的解析不会有分歧
 SOURCE_LINK = re.compile(r'https://[^\s\\<>"\'`]+')
+# 这些元素里的 <footer> 浏览器不会当页脚（文本、外来元素、惰性内容），词法扫描却看得见标签，
+# 所以它们之内出现的 <footer> 不计入页脚（宁可误拦，不可放过）。
+OPAQUE_TAGS = {'textarea', 'title', 'xmp', 'noembed', 'noframes', 'plaintext', 'noscript',
+               'template', 'select', 'svg', 'math'}
 FOOTER_BLOCK = re.compile(r'<footer\b.*?</footer\s*>', re.I | re.S)
 FOOTER_LINK_LITERAL = re.compile(r'(<a\s[^>]*?\bhref\s*=\s*["\'])https://', re.I)
 SCHEME = re.compile(r'^([a-z][a-z0-9+.\-]*):')
@@ -453,6 +457,7 @@ class _Guard(HTMLParser):
         self.found = []
         self._style = None  # 正在读取的 <style> 的文本
         self._footer = 0    # 当前嵌套在几层 <footer> 里
+        self._opaque = 0    # 当前嵌套在几层 OPAQUE_TAGS 里
 
     def _add(self, msg):
         line, _ = self.getpos()
@@ -461,8 +466,10 @@ class _Guard(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in BANNED_TAGS:
             self._add(f'<{tag}> 标签')
-        if tag == 'footer':
+        if tag == 'footer' and self._opaque == 0:
             self._footer += 1
+        if tag in OPAQUE_TAGS:
+            self._opaque += 1
         if tag == 'style':
             self._style = []
         attrs = [(k, v if v is not None else '') for k, v in attrs]
@@ -501,6 +508,8 @@ class _Guard(HTMLParser):
     def handle_endtag(self, tag):
         if tag == 'footer':
             self._footer = max(0, self._footer - 1)
+        if tag in OPAQUE_TAGS:
+            self._opaque = max(0, self._opaque - 1)
         if tag == 'style' and self._style is not None:
             for msg in css_violations(''.join(self._style)):
                 self._add(f'<style>：{msg}')
