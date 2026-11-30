@@ -1,0 +1,2 @@
+/* note-device-observability 专属样式：三格深浅轴不压缩，窄屏横向滑动，字号不被缩到看不清 */
+.figbox.wide svg{min-width:940px}
