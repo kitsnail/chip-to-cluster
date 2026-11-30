@@ -47,6 +47,8 @@ PAGES = {
                         '从芯片到集群：AI 算力与 Kubernetes 生态的个人技术知识树，按领域分干，干上挂枝与知识点。'),
     '01-overview': Page('训练集群的 Pod 网络：缺口链全貌', 'trunk', '00-index', None, '',
                         '训练 Pod 的网络怎么一步步长出来：每块网卡、每个地址、每条路由各解决上一步留下的哪个缺口。'),
+    '02-accelerator': Page('加速器与设备接入：设备进到 Pod，可以分成七道缺口来看', 'trunk', '00-index', None, '',
+                        '一块 GPU 或网卡要进到训练 Pod，要过哪几道缺口，每道由哪个机制补上。'),
     'notes':       Page('知识点', 'aux', None, None, '',
                         '知识点目录已并入入口页的树，本页只为旧链接保留。'),
     'note-sriov':  Page('SR-IOV：一块物理网卡怎么变成很多块', 'leaf', '01-overview', 'd2',
@@ -84,6 +86,15 @@ BRANCHES = {
         'd3': 'D3 地址从哪来',
         'd4': 'D4 回包走哪条路，默认路由归谁',
         'accept': '验收关：全配好了还可能出什么问题',
+    },
+    '02-accelerator': {
+        'discover': '节点上有什么设备，Pod 怎么选中它',
+        'driver': '驱动与设备插件由谁装',
+        'dp': 'kubelet 怎么知道有几块（device plugin）',
+        'dra': '申请能不能不只数个数（DRA）',
+        'topo': '分到的设备与 CPU 对不对齐',
+        'runtime': '设备怎么放进容器（CDI）',
+        'share': '一块设备几个任务用',
     },
 }
 
