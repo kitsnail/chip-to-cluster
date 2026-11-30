@@ -65,6 +65,8 @@ PAGES = {
                         '网卡怎么直接读写 GPU 显存，什么情况下会悄悄失效'),
     'note-pod-network-perf': Page('Pod 网络的性能数字：单位、口径、配置对上，才能并列', 'leaf', '01-overview', 'accept',
                         '看到一个 Pod 网络性能数字时，怎样看出它测的是什么、能不能和另一个数字并列'),
+    'note-pcie-topology': Page('PCIe 拓扑：网卡与 GPU 隔了多远，什么会让数据绕道', 'leaf', '01-overview', 'backend',
+                        '两块设备在 PCIe 树上隔多远怎么判断，ACS、IOMMU、VFIO、ATS 各在哪一步把数据拦到绕道'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
                         '这一页不存在：链接可能写错，或这一页还没写。'),
 }
