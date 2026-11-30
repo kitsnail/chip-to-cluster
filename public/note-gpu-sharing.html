@@ -245,7 +245,7 @@ footer code{font-size:12.5px}
       </div>
       <div class="card">
         <h3><span class="n">GI</span>GPU 实例</h3>
-        <p>MIG 切出来的最小可分配单位：由内存片与 GPU 引擎组合而成，实例内共享自己名下那片内存与引擎。</p>
+        <p>MIG 切出的一种可分配单位：由 GPU 片（内存片与 SM 片）和 GPU 引擎组合而成，实例内共享自己名下的内存片与引擎。</p>
       </div>
       <div class="card teal">
         <h3><span class="n">CI</span>计算实例</h3>
@@ -299,7 +299,7 @@ footer code{font-size:12.5px}
 <rect x="110" y="235" width="130" height="30" rx="8" fill="#475569"/>
 <text x="175" y="255" font-size="12" fill="#fff" text-anchor="middle">Pod</text>
 <line x1="244" y1="250" x2="636" y2="250" stroke="#cbd5e1" stroke-width="1.6" stroke-dasharray="6 5"/>
-<text x="440" y="243" font-size="11.5" fill="#94a3b8" text-anchor="middle">驱动这一层不参与切分</text>
+<text x="440" y="243" font-size="11.5" fill="#94a3b8" text-anchor="middle">切分落在硬件层</text>
 <rect x="640" y="235" width="100" height="30" rx="8" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
 <text x="690" y="255" font-size="12" fill="#b45309" text-anchor="middle">实例</text>
 <rect x="755" y="235" width="100" height="30" rx="8" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
@@ -327,11 +327,11 @@ footer code{font-size:12.5px}
         <tr><td>显存隔离</td><td>无：每个负载都能访问整块 GPU 显存</td><td>有显存保护，但无显存带宽 QoS</td><td>有：每个内存片独占自己的容量与带宽</td></tr>
         <tr><td>算力隔离</td><td>无：GPU 对所有客户端进程平均分配时间，申请多个副本不保证成比例算力</td><td>SM 用量可选择性地限制为全部 SM 的一个百分比</td><td>有：每个 SM 片独占自己的 SM 资源</td></tr>
         <tr><td>故障隔离</td><td>无：各负载处在同一个故障域，一个崩了其他跟着崩</td><td>无：官方明写目前不在客户端之间提供故障隔离</td><td>有：官方明写提供故障隔离</td></tr>
-        <tr><td>改切分要等到什么时候</td><td>管理员改副本数后，插件不会自行感知这份配置的变化</td><td>进程启动时</td><td>只在 GPU 空闲时；改模式或几何前节点可能需要封锁甚至重启</td></tr>
+        <tr><td>改切分要等到什么时候</td><td>Operator 不监视这份 ConfigMap：改完要手动重启插件才应用</td><td>进程启动时</td><td>只在 GPU 空闲时；改模式或几何前节点可能需要封锁甚至重启</td></tr>
         <tr><td>对哪些资源类型可用</td><td><code>nvidia.com/gpu</code>，以及混合 MIG 策略下产生的那些类型</td><td>只有 <code>nvidia.com/gpu</code>，且只能对整卡使用</td><td>换资源名：single 策略仍报 <code>nvidia.com/gpu</code>，mixed 策略按 profile 报 <code>nvidia.com/mig-…</code></td></tr>
       </tbody>
     </table>
-    <p>表里分岔最清楚的是「显存隔离」与「故障隔离」两行：只有 MIG 两行都是「有」。这三行差异不是配置强度不同，是机制只能做到这一步——所以接着要看清每种做法把什么留在了共享里。</p>
+    <p>表里分岔最清楚的是「显存隔离」与「故障隔离」两行：只有 MIG 两行都是「有」。这三条路的差异不是配置强度不同，是机制只能做到这一步——所以接着要看清每种做法把什么留在了共享里。</p>
   </div>
 </section>
 
@@ -343,7 +343,7 @@ footer code{font-size:12.5px}
     <div class="grid g3">
       <div class="card">
         <h3><span class="n">时间片</span>换来复用，丢掉隔离</h3>
-        <p>买到的是「卡不闲着」：卡按副本数对外开出多份，每个副本给一个 Pod。代价是副本之间没有任何隔离——每个负载都能访问整块 GPU 显存，且处在同一个故障域里，一个负载崩了其他都跟着崩。</p>
+        <p>买到的是「卡不闲着」：设备插件把这块卡按副本数对外开出多份，每个副本给一个 Pod。代价是副本之间没有任何隔离——每个负载都能访问整块 GPU 显存，且处在同一个故障域里，一个负载崩了其他都跟着崩。</p>
         <p>算力也不成比例：官方示例里几个 Pod 各自分到的时间是按进程平分的，申请两个副本不会拿到两倍的时间。</p>
       </div>
       <div class="card teal">
@@ -353,7 +353,7 @@ footer code{font-size:12.5px}
       </div>
       <div class="card warn">
         <h3><span class="n">MIG</span>三者俱全，换来切分不自由</h3>
-        <p>硬件层的切分同时给出内存带宽 QoS、故障隔离与确定的 QoS，隔离边界画在实例上。</p>
+        <p>硬件层的切分同时给出内存带宽 QoS、故障隔离与确定的 QoS，显存与故障的边界画在实例上。</p>
         <p>代价是切分只能按官方预定义的 profile 来，不能任意分；改 MIG 模式或几何之前，节点可能需要先封锁，有时还要重启，且这期间卡上不能有用户负载在跑。</p>
       </div>
     </div>
@@ -373,8 +373,8 @@ footer code{font-size:12.5px}
 <rect x="330" y="46" width="290" height="208" rx="10" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
 <text x="475" y="72" font-size="13" font-weight="700" fill="#b45309" text-anchor="middle">一个 GPU 实例</text>
 <rect x="350" y="92" width="250" height="46" rx="8" fill="#fffbeb" stroke="#b45309"/>
-<text x="475" y="112" font-size="12" fill="#b45309" text-anchor="middle">内存片</text>
-<text x="475" y="129" font-size="11.5" fill="#b45309" text-anchor="middle">独占相应容量与带宽</text>
+<text x="475" y="112" font-size="12" fill="#b45309" text-anchor="middle">内存片 + SM 片</text>
+<text x="475" y="129" font-size="11.5" fill="#b45309" text-anchor="middle">内存片独占相应容量与带宽</text>
 <rect x="350" y="150" width="250" height="46" rx="8" fill="#fffbeb" stroke="#b45309"/>
 <text x="475" y="170" font-size="12" fill="#b45309" text-anchor="middle">GPU 引擎</text>
 <text x="475" y="187" font-size="11.5" fill="#b45309" text-anchor="middle">实例内共享</text>
@@ -390,9 +390,9 @@ footer code{font-size:12.5px}
 <text x="830" y="170" font-size="12" fill="#475569" text-anchor="middle">父实例的内存与引擎</text>
 <text x="830" y="187" font-size="11.5" fill="#64748b" text-anchor="middle">与同一实例内其他 CI 共享</text>
 </svg></div>
-      <figcaption><b>读法：</b>从左到右逐层放大。整块 GPU 按预定义 profile 切成若干 GPU 实例；一个实例由内存片与 GPU 引擎组成，内存片独占容量与带宽。实例内的 SM 片还能再切成计算实例，CI 独占自己的 SM，却仍与同一实例内的其他 CI 共享父实例的内存与引擎——隔离边界画在实例这一层。</figcaption>
+      <figcaption><b>读法：</b>从左到右逐层放大。整块 GPU 按预定义 profile 切成若干 GPU 实例；一个实例由 GPU 片（内存片与 SM 片）和 GPU 引擎组成，内存片独占容量与带宽。实例内的 SM 片还能再切成计算实例，CI 独占自己的 SM，却仍与同一实例内的其他 CI 共享父实例的内存与引擎——显存与故障的边界画在实例这一层，能再往下钻的只有算力。</figcaption>
     </figure>
-    <p>三条路都在共享，但留在共享里的东西不同：时间片把显存与故障域留给了所有负载，MPS 只收回显存与算力限额，MIG 三者都收回。有了这个前提，再看这些份数进了 Kubernetes 是什么样。</p>
+    <p>三条路都在共享，但留在共享里的东西不同：时间片把显存与故障域留给了所有负载，MPS 只收回显存保护与算力限额，MIG 三者都收回。有了这个前提，再看这些份数进了 Kubernetes 是什么样。</p>
   </div>
 </section>
 
@@ -411,7 +411,7 @@ footer code{font-size:12.5px}
       </tbody>
     </table>
     <p>时间片不引入小数，它只是把上报的整数按副本数放大（示例假设，值取自官方示例）：官方示例里节点有 4 张卡（<code>nvidia.com/gpu.count=4</code>）、每卡 replicas=4，节点上报 <code>nvidia.com/gpu: 16</code>；另一处官方示例是 8 张卡配 replicas=10，插件通告 80 份。调度器看的是节点上报的可分配数，所以它看到的是副本计数，不是物理卡数。</p>
-    <p>MIG 走的是另一条路：它不改整数花样的算法，而是换资源名。single 策略要求节点上每块卡都开 MIG、每块至少一个 MIG 设备、且所有 MIG 设备用同一个 profile，这时每个 MIG 设备都报成 <code>nvidia.com/gpu</code>；节点上有多于一种 profile，或者有的卡没开 MIG，才要用 mixed 策略，那时设备按 profile 报成 <code>nvidia.com/mig-…</code>。三种共享里只有 MIG 会改资源名，时间片与 MPS 能动的只有 <code>nvidia.com/gpu</code> 这一类。</p>
+    <p>MIG 走的是另一条路：它不改整数花样的算法，而是换资源名。single 策略要求节点上每块卡都开 MIG、每块至少一个 MIG 设备、且所有 MIG 设备用同一个 profile，这时每个 MIG 设备都报成 <code>nvidia.com/gpu</code>；节点上有多于一种 profile，或者有的卡没开 MIG，才要用 mixed 策略，那时设备按 profile 报成 <code>nvidia.com/mig-…</code>。三种共享里只有 MIG 会改资源名；MPS 能动的只有 <code>nvidia.com/gpu</code> 这一类，时间片除此之外还能作用在混合 MIG 策略产生的那些资源类型上。</p>
     <p>所以共享路线在 Kubernetes 侧留下的痕迹很小：名字要么不变、要么换成 profile 名，整数要么被乘大、要么按设备个数数。设备怎么变成可申请资源、每个整数从哪来，见<a href="note-device-plugin.html">设备插件页</a>；申请模型本身怎么改，见 <a href="note-dra.html">DRA 页</a>。这里只需记住：计数模型没被共享改变，被改变的是名字与个数的来源。</p>
   </div>
 </section>
@@ -444,7 +444,7 @@ footer code{font-size:12.5px}
       <h4>来源与口径</h4>
       <ul>
         <li>以下资料均为 2026-11-30 取用：Kubernetes 文档取 v1.37；NVIDIA 的几份文档与设备插件 README 都是当日滚动版面，官方没有冻结版本标记，只记取用日期。</li>
-        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html">《GPU Operator · GPU Sharing》</a>：支撑时间片的定义、副本逐个分配给 Pod、副本间无内存与故障隔离、副本数把上报整数放大（含 4 卡配 replicas=4 上报 16 的示例）、可做时间片的资源类型，以及插件不感知副本配置变化。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html">《GPU Operator · GPU Sharing》</a>：支撑时间片的定义、副本逐个分配给 Pod、副本间无内存与故障隔离、副本数把上报整数放大（含 4 卡配 replicas=4 上报 16 的示例）、可做时间片的资源类型，以及 Operator 不监视时间片 ConfigMap、改完要手动重启插件才生效。</li>
         <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-mig.html">《GPU Operator · MIG》</a>：支撑 MIG Manager 管节点配置、single 与 mixed 策略各自暴露什么资源名与各自的选择条件、改配置要求卡上没有用户负载、可能要封锁甚至重启。</li>
         <li><a href="https://github.com/NVIDIA/k8s-device-plugin">《NVIDIA Kubernetes Device Plugin README》</a>：支撑共享分时间片与 MPS 两种、两者互斥且都只能整节点施加、时间片下每个负载都能访问整块 GPU 显存并共处一个故障域、MPS 的空间切分与显存和算力限额、MPS 仍算实验特性、开了 MIG 的设备上不支持 MPS，以及通告份数的示例。</li>
         <li><a href="https://docs.nvidia.com/datacenter/tesla/mig-user-guide/introduction.html">《MIG User Guide · Introduction》</a>：支撑 MIG 的定位是切成互相隔离的实例、多租户下一个用户不影响其他用户、给出确定的 QoS 与故障隔离，以及各实例在整条内存通路上走互相隔离的路径。</li>
