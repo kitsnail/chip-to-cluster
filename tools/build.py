@@ -75,6 +75,8 @@ PAGES = {
                         'fat-tree 把交换机分成哪几层，节点上的网卡有哪两种接法，up-down 路由为什么不成环、哪些情形会打破它'),
     'note-device-plugin': Page('设备插件：设备先向 kubelet 注册，Pod 才有名字可申请', 'leaf', '02-accelerator', 'dp',
                         '设备插件怎样向 kubelet 注册、kubelet 怎样把设备通告成节点上的名字和数、Pod 申请后设备怎样交到容器、设备坏了可分配数怎样变'),
+    'note-dra':    Page('DRA：申请从「要几块」改成「要什么样的」，由申领对象交给 Kubernetes 去匹配', 'leaf', '02-accelerator', 'dra',
+                        'device plugin 的整数计数缺什么，DRA 的申领与设备类、驱动报告的资源切片各是什么，官方对它与 device plugin 的关系说了什么'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
                         '这一页不存在：链接可能写错，或这一页还没写。'),
 }

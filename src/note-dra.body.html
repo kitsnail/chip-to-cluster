@@ -1,0 +1,237 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念</p>
+    <h1>申请从「要几块」改成「引用一份申领」，挑设备交给 Kubernetes</h1>
+    <p class="sub">这一页回答三件事：整数计数为什么不够用；申领与设备类各由谁写；驱动报告的设备怎样与申领匹配。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>Pod 不再写数量，改为引用一份申领；设备类与 CEL 条件说明要什么，驱动报告有什么，Kubernetes 逐个 Pod 匹配并回写申领。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次，这里只给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">DRA</span>动态资源分配</h3>
+        <p>让工作负载请求设备、并在 Pod 之间共享的 Kubernetes 特性；这些设备常是硬件加速器。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">ResourceClaim</span>申领</h3>
+        <p>由工作负载运维者创建，在某个设备类里请求特定配置；Pod 按名字引用它。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">ResourceClaimTemplate</span>申领模板</h3>
+        <p>Pod 引用它时，由 Kubernetes 为每个 Pod 生成一份各自的 ResourceClaim。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">DeviceClass</span>设备类</h3>
+        <p>由设备驱动与集群管理员定义，供工作负载认领的一类设备。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">ResourceSlice</span>设备切片</h3>
+        <p>驱动创建的对象，代表受管设备池里的一台或多台同类设备，向 Kubernetes 提供节点与资源信息。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">CEL</span>通用表达式语言</h3>
+        <p>用来对设备属性做细粒度过滤的表达式语言，用在申领里。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>整数计数只能给出个数，挑哪块、怎么共享都没有地方写</h2>
+    <p class="lead">设想一个训练任务要用加速卡，示例假设：节点上有几块同型号的卡可用。在 <a href="note-device-plugin.html">device plugin</a>（把节点上的设备登记成可申请资源的插件框架）的写法里，每个容器各自请求设备，写资源名和数量；扩展资源（设备登记出来的那类资源）按整数申请，不可超售，设备也不能在容器之间共享。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 280" role="img" aria-label="左右两栏对比：device plugin 把数量写在每个容器的请求里；DRA 由 Pod 引用一份申领，容器按名字引用它" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="d55c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<line x1="500" y1="20" x2="500" y2="260" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="250" y="30" font-size="16" font-weight="700" fill="#0f172a" text-anchor="middle">device plugin</text>
+<rect x="60" y="50" width="380" height="54" rx="10" fill="#475569"/>
+<text x="250" y="82" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">容器 A：写 资源名: N</text>
+<rect x="60" y="120" width="380" height="54" rx="10" fill="#475569"/>
+<text x="250" y="152" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">容器 B：写 资源名: N</text>
+<text x="250" y="222" font-size="13" fill="#b91c1c" text-anchor="middle">每个容器各自申请，设备不能在容器之间共享</text>
+<text x="750" y="30" font-size="16" font-weight="700" fill="#0f172a" text-anchor="middle">DRA</text>
+<rect x="580" y="50" width="340" height="54" rx="10" fill="#4f46e5"/>
+<text x="750" y="82" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">Pod：resourceClaims 引用一份申领</text>
+<line x1="750" y1="104" x2="750" y2="128" stroke="#475569" stroke-width="1.5" marker-end="url(#d55c)"/>
+<text x="770" y="120" font-size="12" fill="#0f172a">引用</text>
+<rect x="580" y="130" width="340" height="54" rx="10" fill="#0d9488"/>
+<text x="750" y="162" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">ResourceClaim：在某个设备类里请求</text>
+<text x="750" y="222" font-size="13" fill="#0d9488" text-anchor="middle">容器按名字引用同一份申领，即可共享</text>
+</svg></div>
+      <figcaption><b>读法：</b>左栏每个容器各写一个数字。右栏箭头从引用方指向被引用的对象：Pod 指向它引用的申领，容器再按名字引用同一份申领，多个容器或 Pod 就能共享它。</figcaption>
+    </figure>
+    <table class="tbl">
+      <thead><tr><th>维度</th><th>device plugin</th><th>DRA</th></tr></thead>
+      <tbody>
+        <tr><td>数量写在哪</td><td>每个容器各自的设备请求</td><td>不写设备数量，Pod 改为引用申领</td></tr>
+        <tr><td>能否共享</td><td>设备不能在容器之间共享</td><td>多个容器或 Pod 引用同一份申领</td></tr>
+        <tr><td>怎么挑设备</td><td>不支持基于表达式的过滤</td><td>用 CEL 对设备属性做细粒度过滤</td></tr>
+      </tbody>
+    </table>
+    <p>整数、不可超售、不能共享这三点，<a href="note-sriov.html">SR-IOV 页</a>（讲怎样把一块网卡切成多个虚拟功能的那页）已经讲过，这里对比的是它们各自写在哪里。要让申请说得出「要什么样的」，下一节的申领与设备类，就是写这件事的地方。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">DECLARE</p>
+    <h2>声明一侧：设备类由驱动定义，申领由运维者写，Pod 只引用它</h2>
+    <p class="lead">上一节的缺口是「要什么样的」没地方写。枢纽在这里落地：数量不再写在容器里，而是写成一份申领，Pod 按名字引用。这一侧先回答两件事：设备类和申领各是谁写的，Pod 怎样把它们连起来。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 300" role="img" aria-label="三个对象的引用关系：设备类在上，申领引用设备类，Pod 引用申领；申领模板生成申领用虚线" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="d55d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="380" y="20" width="240" height="56" rx="10" fill="#b45309"/>
+<text x="500" y="54" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">DeviceClass（设备类）</text>
+<rect x="380" y="122" width="240" height="56" rx="10" fill="#0d9488"/>
+<text x="500" y="156" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">ResourceClaim（申领）</text>
+<rect x="120" y="224" width="240" height="56" rx="10" fill="#4f46e5"/>
+<text x="240" y="258" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">Pod</text>
+<rect x="640" y="224" width="240" height="56" rx="10" fill="#fff" stroke="#0d9488" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="760" y="250" font-size="13" fill="#0d9488" text-anchor="middle">ResourceClaimTemplate</text>
+<text x="760" y="268" font-size="12" fill="#0d9488" text-anchor="middle">（由它生成的申领）</text>
+<line x1="500" y1="122" x2="500" y2="82" stroke="#475569" stroke-width="1.5" marker-end="url(#d55d)"/>
+<text x="516" y="106" font-size="12" fill="#0f172a">在该设备类里请求</text>
+<line x1="330" y1="224" x2="430" y2="182" stroke="#475569" stroke-width="1.5" marker-end="url(#d55d)"/>
+<text x="345" y="212" font-size="12" fill="#0f172a">引用</text>
+<line x1="700" y1="224" x2="600" y2="182" stroke="#0d9488" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#d55d)"/>
+<text x="700" y="196" font-size="12" fill="#0f172a">生成申领</text>
+</svg></div>
+      <figcaption><b>读法：</b>箭头从发起方指向被指对象。申领指向设备类，说明它在哪个设备类里请求；Pod 指向申领，说明它引用哪份申领；虚线从模板指向它生成的申领。设备类由驱动与集群管理员定义，申领与模板由运维者创建。</figcaption>
+    </figure>
+    <table class="tbl">
+      <thead><tr><th></th><th>ResourceClaim</th><th>ResourceClaimTemplate</th></tr></thead>
+      <tbody>
+        <tr><td>什么时候用</td><td>多个 Pod 要共享同一设备，或声明要比 Pod 活得久</td><td>每个 Pod 要拿到配置相近、但彼此独立的设备</td></tr>
+        <tr><td>谁管这份申领</td><td>运维者手动创建的对象</td><td>Kubernetes 为每个 Pod 生成并管理各自的申领</td></tr>
+      </tbody>
+    </table>
+    <p>Pod 在 <code>resourceClaims</code> 里指定申领或模板，容器再在 <code>resources.claims</code> 里按名字引用。用 DRA 时，应用运维者不需要在 Pod 的资源请求里写设备数量，设备配置跟着申领走，不再绑在节点上。</p>
+    <p>申领说明了要什么样的设备，可用 CEL 按设备属性过滤。条件有了，剩下的问题是，驱动报告的设备怎样与这些条件对上。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">SUPPLY</p>
+    <h2>供给一侧：驱动报告有什么，Kubernetes 逐个 Pod 匹配，再回写申领</h2>
+    <p class="lead">Pod 引用的是一份申领，而不是一个数字，所以得有人把申领和真实的设备对上。这一侧回答另一半：谁来报告有哪些设备，匹配的结果记在哪里，Pod 最后落在哪个节点上。Pod 引用的申领得先存在，不存在 Pod 就不会部署；用模板时，申领由名为 resourceclaim-controller 的控制器生成。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 230" role="img" aria-label="供给与分配的时间顺序：驱动创建 ResourceSlice，Kubernetes 逐 Pod 筛选设备，调度器更新申领并放置 Pod，节点上驱动与 kubelet 协调配置设备" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="d55e" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="10" y="60" width="170" height="90" rx="10" fill="#b45309"/>
+<text x="95" y="92" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">1 驱动创建</text>
+<text x="95" y="114" font-size="12" fill="#fff" text-anchor="middle">ResourceSlice</text>
+<rect x="210" y="60" width="170" height="90" rx="10" fill="#475569"/>
+<text x="295" y="92" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">2 逐个 Pod 筛选</text>
+<text x="295" y="114" font-size="12" fill="#fff" text-anchor="middle">找满足条件的设备</text>
+<rect x="410" y="60" width="170" height="90" rx="10" fill="#0d9488"/>
+<text x="495" y="92" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">3 调度器回写</text>
+<text x="495" y="114" font-size="12" fill="#fff" text-anchor="middle">更新 ResourceClaim</text>
+<rect x="610" y="60" width="170" height="90" rx="10" fill="#4f46e5"/>
+<text x="695" y="92" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">4 放置 Pod</text>
+<text x="695" y="114" font-size="12" fill="#fff" text-anchor="middle">到能访问设备的节点</text>
+<rect x="810" y="60" width="180" height="90" rx="10" fill="#fff" stroke="#475569" stroke-width="1.5"/>
+<text x="900" y="92" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">5 节点上协调</text>
+<text x="900" y="114" font-size="12" fill="#0f172a" text-anchor="middle">驱动 与 kubelet</text>
+<line x1="180" y1="105" x2="208" y2="105" stroke="#475569" stroke-width="1.5" marker-end="url(#d55e)"/>
+<line x1="380" y1="105" x2="408" y2="105" stroke="#475569" stroke-width="1.5" marker-end="url(#d55e)"/>
+<line x1="580" y1="105" x2="608" y2="105" stroke="#475569" stroke-width="1.5" marker-end="url(#d55e)"/>
+<line x1="780" y1="105" x2="808" y2="105" stroke="#475569" stroke-width="1.5" marker-end="url(#d55e)"/>
+<line x1="900" y1="150" x2="900" y2="184" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="900" y="206" font-size="12" fill="#475569" text-anchor="middle">协调（文档未写调用方向）</text>
+</svg></div>
+      <figcaption><b>读法：</b>1 到 4 按时间顺序从左到右，箭头表示先后。第 5 步在节点上，驱动与 kubelet 之间是一条没有箭头的线，文档只说它们通过 gRPC 协调，没写谁调用谁；对不需要在节点上准备或清理的设备，驱动可以声明可选的节点操作，这一步就另有安排。</figcaption>
+    </figure>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>驱动创建 ResourceSlice</h3>
+        <p>驱动在集群里创建 ResourceSlice，每个代表受管设备池（pool）里的一台或多台同类设备。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>逐个 Pod 筛选</h3>
+        <p>对每个 Pod，Kubernetes 检查集群里的 ResourceSlice，找出满足全部条件的设备；其中一条条件是，能访问该资源的节点可以运行这个 Pod。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>first-fit 回写</h3>
+        <p>找到之后，调度器用分配详情更新 ResourceClaim。它采用 first-fit 策略（从前往后，满足的第一个就用），按 pool 与 ResourceSlice 的名字字典序评估。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>放置 Pod</h3>
+        <p>分配完成后，调度器把 Pod 放到能访问已分配资源的节点。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">5</span>节点上协调与挂载</h3>
+        <p>该节点上的驱动与 kubelet 通过 gRPC 协调，配置设备和 Pod 对设备的访问。驱动按申领配置设备，并通过 CDI（容器设备接口）把设备挂进容器；CDI 的细节不在这里展开。</p>
+      </div>
+    </div>
+    <p>到这里，设备已经由驱动报告、由调度器回写到申领上。剩下的问题是，这套做法和 device plugin 是什么关系。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">RELATION</p>
+    <h2>和 device plugin 的关系，官方只做了对比，没说是替代还是并存</h2>
+    <p class="lead">这一节回答 DRA 会不会取代 device plugin。两者的分界，正是前面的枢纽：数量写在容器请求里，还是写成一份申领。下面把官方写了的和没写的分开放。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">写了</span>官方写的对比与类比</h3>
+        <p>device plugin 需按容器请求设备，不支持共享，不支持基于表达式的过滤。分配 DRA 资源的体验类似动态卷供给，即用 PersistentVolumeClaim 从 StorageClass 申请存储。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">没写</span>官方没写的</h3>
+        <p>DRA 与 device plugin 是替代还是并存；DeviceClass 与 ResourceClaim 的定义句。</p>
+      </div>
+    </div>
+    <p>官方页面里能找到的对比与类比只有这些。关于替代与并存，官方没有给出答案，这里也不下判断；要看的话，需要在官方之外另找依据。最后看这套申领机制的版本前提和一条限制。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">BOUNDARY</p>
+    <h2>核心特性已是 Stable，但它的前提是服务端版本，并且有一条抢占限制</h2>
+    <p class="lead">机制讲完了，最后看这套申领机制能用到什么程度，以及用的前提。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>版本</h3>
+        <p>DRA 概念页标注 Stable since Kubernetes v1.35，首次可用于 v1.30。使用任务页的前提是 Kubernetes 服务端不低于 v1.34。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>稳定程度</h3>
+        <p>DRA 整体是 stable，但其中某些方面可能仍是 alpha 或 beta，这里不逐项写。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>抢占</h3>
+        <p>Kubernetes 调度器不支持对 DRA 资源的抢占。已经运行并占用 DRA 资源的 Pod，不会被同样需要 DRA 资源的高优先级 Pod 抢占。</p>
+      </div>
+    </div>
+    <p>回到开头的问题：Pod 不再数个数，改为引用申领；驱动报告有什么，调度器按申领匹配并回写，挑设备、分设备的活交给了 Kubernetes。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>依据取自 Kubernetes 官方文档五页，2026-11-30 取用：《Dynamic Resource Allocation》概念页、《How DRA Works》页、《Allocate Devices to Workloads with DRA》任务页、《Set Up DRA in a Cluster》任务页、《Device Plugins》页。</li>
+        <li>官方没写：DRA 与 device plugin 替代还是并存；ResourceClaim 与 DeviceClass 没有定义句，这里按谁创建、做什么来写；调度器与驱动、kubelet 之间谁调用谁，文档只写通过 gRPC 协调。</li>
+        <li>本站归纳：Pod 引用一份申领、还是在每个容器请求里写数量，这一分法是这一页的枢纽；「声明一侧」与「供给一侧」的分法，以及五步的先后，都是本站的讲述顺序，官方没有给出这个划分。</li>
+        <li>文中的设备类、申领与设备数量都是示例假设；官方示例里的名字与数字不写。</li>
+        <li>整数、不可超售、不能共享的细节见 <a href="note-sriov.html">SR-IOV 页</a>；device plugin 的注册与分配流程见 <a href="note-device-plugin.html">设备插件页</a>；设备进到 Pod 的上下文见 <a href="02-accelerator.html#dra">加速器与设备接入</a>。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
