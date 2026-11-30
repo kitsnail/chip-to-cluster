@@ -1,8 +1,12 @@
 # 0015 流水线的模型分配：立项、合并与核对、复查用 Sonnet 5.5，取证、核对、写作、审查用 Haiku 5.5
 
-- 状态：Accepted
+- 状态：Superseded by 0017-pipeline-model-inheritance.md
 - 日期：2026-11-30
 - 决策人：kitsnail
+
+> 被取代：本份的按阶段模型分配由 [0017](0017-pipeline-model-inheritance.md) 取代
+> （2026-11-30 起本机只有 `paratera/DeepSeek-V4.1-Flash` 可用，点名 Claude 会走不可用的提供商，分配暂缓）。
+> 决定正文不改写，恢复多模型时作模板用。
 
 ## 背景与问题
 
