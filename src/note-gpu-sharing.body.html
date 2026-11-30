@@ -1,0 +1,253 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">选型</p>
+    <h1>一块 GPU 给多个任务用：共享做在哪一层，隔离就停在哪一层</h1>
+    <p class="sub">读完这一页，你能说清三件事：三条共享路线各把共享做在哪一层；每种做法买到什么隔离、丢掉什么；以及这些共享份数在 Kubernetes 里怎么被数成整数申请。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>时间片把共享做在驱动调度的时间上，MPS 做在一个控制守护进程的空间切分上，MIG 直接把卡切成硬件实例；隔离的开关就停在这一层——时间片下副本之间没有内存隔离也没有故障隔离，MPS 多出显存保护与按百分比的算力限额、仍没有故障隔离，只有 MIG 三者俱全。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认七个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次，这里只给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">time-slicing</span>时间片</h3>
+        <p>让被排到同一块 GPU 上的工作负载交替运行：管理员为一块卡定义一组副本，每个副本交给一个 Pod。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">replicas</span>副本</h3>
+        <p>时间片下某个资源类型对外提供的可共享份数，是个整数；调度器看到的是这份数，不是物理卡数。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">MPS</span>多进程服务</h3>
+        <p>用一个控制守护进程共享一块 GPU 的运行时服务：它显式地把显存与算力分块，并按负载强制这些上限。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">MIG</span>多实例 GPU</h3>
+        <p>按硬件把一块 GPU 切成若干预定义的更小实例，每个实例像一块迷你 GPU，在硬件层给内存与故障隔离。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">GI</span>GPU 实例</h3>
+        <p>MIG 切出来的最小可分配单位：由内存片与 GPU 引擎组合而成，实例内共享自己名下那片内存与引擎。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">CI</span>计算实例</h3>
+        <p>MIG 实例的计算片再细分出来的更小单元：每个 CI 独占自己的 SM 资源，共享父实例的内存与引擎。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">extended resource</span>扩展资源</h3>
+        <p>Kubernetes 里由设备插件通告、按名字与整数申请的资源，如 <code>nvidia.com/gpu</code>；数量必须是整数，且不能超卖。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>常规申请拿到的是整卡独占，想让一块卡喂多个任务，就得选一个「共享点」</h2>
+    <p class="lead">设想一个节点上有若干块 GPU，要同时跑比卡数更多的负载（示例假设）。常规申请给出的是对 GPU 的独占访问：一个 Pod 要一块卡，卡上就只跑它一个。于是问题变成：一块物理卡能不能真的同时喂多个任务，如果行，这个共用发生在哪儿。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 320" role="img" aria-label="三条共享路线的对照：横轴是栈的深度，从 Pod 到驱动与运行时再到硬件；时间片与 MPS 的共享点落在驱动与运行时这一层，硬件那一列里整块 GPU 仍是一整块；MIG 的共享点落在硬件层，整块 GPU 被切成多个实例" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="gs1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="100" y="40" width="150" height="250" fill="#fbfcfe" stroke="#e2e8f0"/>
+<rect x="270" y="40" width="340" height="250" fill="#f8fafc" stroke="#e2e8f0"/>
+<rect x="630" y="40" width="350" height="250" fill="#fbfcfe" stroke="#e2e8f0"/>
+<text x="175" y="62" font-size="12" fill="#64748b" text-anchor="middle">Pod</text>
+<text x="440" y="62" font-size="12" fill="#64748b" text-anchor="middle">驱动与运行时</text>
+<text x="805" y="62" font-size="12" fill="#64748b" text-anchor="middle">硬件</text>
+<line x1="100" y1="74" x2="980" y2="74" stroke="#e2e8f0"/>
+
+<text x="86" y="124" font-size="13" font-weight="700" fill="#4f46e5" text-anchor="end">时间片</text>
+<rect x="110" y="105" width="130" height="30" rx="8" fill="#475569"/>
+<text x="175" y="125" font-size="12" fill="#fff" text-anchor="middle">Pod</text>
+<line x1="244" y1="120" x2="286" y2="120" stroke="#475569" stroke-width="1.6" marker-end="url(#gs1)"/>
+<rect x="290" y="105" width="300" height="30" rx="8" fill="#4f46e5"/>
+<text x="440" y="125" font-size="12" fill="#fff" text-anchor="middle">驱动按时间片轮转：各负载交替用</text>
+<line x1="594" y1="120" x2="636" y2="120" stroke="#475569" stroke-width="1.6" marker-end="url(#gs1)"/>
+<rect x="640" y="105" width="330" height="30" rx="8" fill="#fff" stroke="#94a3b8"/>
+<text x="805" y="125" font-size="12" fill="#475569" text-anchor="middle">整块 GPU 仍是一整块</text>
+
+<text x="86" y="189" font-size="13" font-weight="700" fill="#0d9488" text-anchor="end">MPS</text>
+<rect x="110" y="170" width="130" height="30" rx="8" fill="#475569"/>
+<text x="175" y="190" font-size="12" fill="#fff" text-anchor="middle">Pod</text>
+<line x1="244" y1="185" x2="286" y2="185" stroke="#475569" stroke-width="1.6" marker-end="url(#gs1)"/>
+<rect x="290" y="170" width="300" height="30" rx="8" fill="#0d9488"/>
+<text x="440" y="190" font-size="12" fill="#fff" text-anchor="middle">守护进程把显存与算力分块</text>
+<line x1="594" y1="185" x2="636" y2="185" stroke="#475569" stroke-width="1.6" marker-end="url(#gs1)"/>
+<rect x="640" y="170" width="330" height="30" rx="8" fill="#fff" stroke="#94a3b8"/>
+<text x="805" y="190" font-size="12" fill="#475569" text-anchor="middle">整块 GPU 仍是一整块</text>
+
+<text x="86" y="254" font-size="13" font-weight="700" fill="#b45309" text-anchor="end">MIG</text>
+<rect x="110" y="235" width="130" height="30" rx="8" fill="#475569"/>
+<text x="175" y="255" font-size="12" fill="#fff" text-anchor="middle">Pod</text>
+<line x1="244" y1="250" x2="636" y2="250" stroke="#cbd5e1" stroke-width="1.6" stroke-dasharray="6 5"/>
+<text x="440" y="243" font-size="11.5" fill="#94a3b8" text-anchor="middle">驱动这一层不参与切分</text>
+<rect x="640" y="235" width="100" height="30" rx="8" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
+<text x="690" y="255" font-size="12" fill="#b45309" text-anchor="middle">实例</text>
+<rect x="755" y="235" width="100" height="30" rx="8" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
+<text x="805" y="255" font-size="12" fill="#b45309" text-anchor="middle">实例</text>
+<rect x="870" y="235" width="100" height="30" rx="8" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
+<text x="920" y="255" font-size="12" fill="#b45309" text-anchor="middle">实例</text>
+<text x="805" y="286" font-size="11.5" fill="#b45309" text-anchor="middle">硬件这一层才切开</text>
+</svg></div>
+      <figcaption><b>读法：</b>横向是栈的深度，越往右越靠近硬件；每条横线是一条共享路线，方块是那条路上的「共享点」。箭头是请求方向：Pod 向右经过共享点，落到硬件。时间片与 MPS 的共享点都停在驱动与运行时这一层，硬件那一列里整块 GPU 仍是一整块；MIG 的共享点落在硬件层，卡在这里才被切成实例。</figcaption>
+    </figure>
+    <p>共享点在哪一层，决定了这个机制动得了什么、动不了什么。往下看三条路各自把共享点放在哪、换来什么。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ROADS</p>
+    <h2>三条路各把共享点放在一层，隔离的差异就出在这一层的深浅上</h2>
+    <p class="lead">承接上一节：共享点越靠近硬件，能做的隔离越多。下表每一行是同一个问题，横向比三条路。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th></th><th>时间片</th><th>MPS</th><th>MIG</th></tr></thead>
+      <tbody>
+        <tr><td>共享点在哪</td><td>驱动调度的时间维度：同一块 GPU 上各副本的负载交替执行</td><td>一个控制守护进程：管理对共享 GPU 的访问，做空间切分</td><td>硬件：把卡切成 GPU 实例，每个实例像一块迷你 GPU</td></tr>
+        <tr><td>怎么分给多个负载</td><td>管理员为一块卡定义一组副本，每个副本独立交给一个 Pod</td><td>把内存与算力显式分块并按负载强制上限</td><td>按驱动给出的预定义 profile 创建实例，片数够就能混合搭配</td></tr>
+        <tr><td>显存隔离</td><td>无：每个负载都能访问整块 GPU 显存</td><td>有显存保护，但无显存带宽 QoS</td><td>有：每个内存片独占自己的容量与带宽</td></tr>
+        <tr><td>算力隔离</td><td>无：GPU 对所有客户端进程平均分配时间，申请多个副本不保证成比例算力</td><td>SM 用量可选择性地限制为全部 SM 的一个百分比</td><td>有：每个 SM 片独占自己的 SM 资源</td></tr>
+        <tr><td>故障隔离</td><td>无：各负载处在同一个故障域，一个崩了其他跟着崩</td><td>无：官方明写目前不在客户端之间提供故障隔离</td><td>有：官方明写提供故障隔离</td></tr>
+        <tr><td>改切分要等到什么时候</td><td>管理员改副本数后，插件不会自行感知这份配置的变化</td><td>进程启动时</td><td>只在 GPU 空闲时；改模式或几何前节点可能需要封锁甚至重启</td></tr>
+        <tr><td>对哪些资源类型可用</td><td><code>nvidia.com/gpu</code>，以及混合 MIG 策略下产生的那些类型</td><td>只有 <code>nvidia.com/gpu</code>，且只能对整卡使用</td><td>换资源名：single 策略仍报 <code>nvidia.com/gpu</code>，mixed 策略按 profile 报 <code>nvidia.com/mig-…</code></td></tr>
+      </tbody>
+    </table>
+    <p>表里分岔最清楚的是「显存隔离」与「故障隔离」两行：只有 MIG 两行都是「有」。这三行差异不是配置强度不同，是机制只能做到这一步——所以接着要看清每种做法把什么留在了共享里。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">COST</p>
+    <h2>买到的不是算力份额，是不同强度的隔离；麻烦也出在强度上</h2>
+    <p class="lead">上一节的表把三条路分开，这一节看每条路各自的代价。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">时间片</span>换来复用，丢掉隔离</h3>
+        <p>买到的是「卡不闲着」：卡按副本数对外开出多份，每个副本给一个 Pod。代价是副本之间没有任何隔离——每个负载都能访问整块 GPU 显存，且处在同一个故障域里，一个负载崩了其他都跟着崩。</p>
+        <p>算力也不成比例：官方示例里几个 Pod 各自分到的时间是按进程平分的，申请两个副本不会拿到两倍的时间。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">MPS</span>多出显存保护与算力限额</h3>
+        <p>守护进程把每个客户端的可用显存限制为整卡显存的等分，并限制其可消耗的算力；算力限额可按全部 SM 的百分比给。</p>
+        <p>代价是仍没有客户端之间的故障隔离，调度硬件仍是共享的；共享方式又只能整节点统一施加，而且开了 MIG 的设备上不支持用 MPS 共享。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">MIG</span>三者俱全，换来切分不自由</h3>
+        <p>硬件层的切分同时给出内存带宽 QoS、故障隔离与确定的 QoS，隔离边界画在实例上。</p>
+        <p>代价是切分只能按官方预定义的 profile 来，不能任意分；改 MIG 模式或几何之前，节点可能需要先封锁，有时还要重启，且这期间卡上不能有用户负载在跑。</p>
+      </div>
+    </div>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 300" role="img" aria-label="MIG 的两级切分：整块 GPU 切成若干 GPU 实例，每个实例由内存片与 GPU 引擎组成；实例内的 SM 片还能再切成计算实例，计算实例独占自己的 SM，共享父实例的内存与引擎" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="gs2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#b45309"/></marker></defs>
+<rect x="20" y="60" width="250" height="180" rx="10" fill="#fbfcfe" stroke="#b45309" stroke-width="1.6"/>
+<text x="145" y="86" font-size="13" font-weight="700" fill="#b45309" text-anchor="middle">整块 GPU</text>
+<rect x="40" y="104" width="200" height="34" rx="8" fill="#fff" stroke="#94a3b8"/>
+<text x="140" y="126" font-size="12" fill="#475569" text-anchor="middle">实例 A</text>
+<rect x="40" y="146" width="200" height="34" rx="8" fill="#fff" stroke="#94a3b8"/>
+<text x="140" y="168" font-size="12" fill="#475569" text-anchor="middle">实例 B</text>
+<rect x="40" y="188" width="200" height="34" rx="8" fill="#fff" stroke="#94a3b8"/>
+<text x="140" y="210" font-size="12" fill="#475569" text-anchor="middle">还能更多，片数够就行</text>
+<line x1="276" y1="150" x2="324" y2="150" stroke="#b45309" stroke-width="1.8" marker-end="url(#gs2)"/>
+<text x="300" y="140" font-size="11.5" fill="#b45309" text-anchor="middle">放大</text>
+<rect x="330" y="46" width="290" height="208" rx="10" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
+<text x="475" y="72" font-size="13" font-weight="700" fill="#b45309" text-anchor="middle">一个 GPU 实例</text>
+<rect x="350" y="92" width="250" height="46" rx="8" fill="#fffbeb" stroke="#b45309"/>
+<text x="475" y="112" font-size="12" fill="#b45309" text-anchor="middle">内存片</text>
+<text x="475" y="129" font-size="11.5" fill="#b45309" text-anchor="middle">独占相应容量与带宽</text>
+<rect x="350" y="150" width="250" height="46" rx="8" fill="#fffbeb" stroke="#b45309"/>
+<text x="475" y="170" font-size="12" fill="#b45309" text-anchor="middle">GPU 引擎</text>
+<text x="475" y="187" font-size="11.5" fill="#b45309" text-anchor="middle">实例内共享</text>
+<text x="475" y="228" font-size="11.5" fill="#64748b" text-anchor="middle">SM 片还能再切</text>
+<line x1="626" y1="150" x2="674" y2="150" stroke="#b45309" stroke-width="1.8" marker-end="url(#gs2)"/>
+<text x="650" y="140" font-size="11.5" fill="#b45309" text-anchor="middle">再切</text>
+<rect x="680" y="46" width="300" height="208" rx="10" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
+<text x="830" y="72" font-size="13" font-weight="700" fill="#b45309" text-anchor="middle">计算实例（CI）</text>
+<rect x="700" y="92" width="260" height="46" rx="8" fill="#fffbeb" stroke="#b45309"/>
+<text x="830" y="112" font-size="12" fill="#b45309" text-anchor="middle">自己的 SM 资源</text>
+<text x="830" y="129" font-size="11.5" fill="#b45309" text-anchor="middle">独占，这是隔离加深的一层</text>
+<rect x="700" y="150" width="260" height="46" rx="8" fill="#fff" stroke="#94a3b8"/>
+<text x="830" y="170" font-size="12" fill="#475569" text-anchor="middle">父实例的内存与引擎</text>
+<text x="830" y="187" font-size="11.5" fill="#64748b" text-anchor="middle">与同一实例内其他 CI 共享</text>
+</svg></div>
+      <figcaption><b>读法：</b>从左到右逐层放大。整块 GPU 按预定义 profile 切成若干 GPU 实例；一个实例由内存片与 GPU 引擎组成，内存片独占容量与带宽。实例内的 SM 片还能再切成计算实例，CI 独占自己的 SM，却仍与同一实例内的其他 CI 共享父实例的内存与引擎——隔离边界画在实例这一层。</figcaption>
+    </figure>
+    <p>三条路都在共享，但留在共享里的东西不同：时间片把显存与故障域留给了所有负载，MPS 只收回显存与算力限额，MIG 三者都收回。有了这个前提，再看这些份数进了 Kubernetes 是什么样。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">IN KUBERNETES</p>
+    <h2>进了 Kubernetes，共享只改「名字」和「整数个数」两件事</h2>
+    <p class="lead">设备申请本身是「设备名 + 整数个数」：扩展资源是 <code>kubernetes.io</code> 之外的完全限定资源名，数量必须是整数（<code>3</code> 合法、<code>0.5</code> 与 <code>1500m</code> 不合法，因为后者会得到 1.5），并且不能超卖，所以 request 与 limit 同时给出时必须相等。设备也只应写在 limits 里。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th>申请的名字</th><th>一个单位是什么</th><th>节点上报的数</th></tr></thead>
+      <tbody>
+        <tr><td><code>nvidia.com/gpu</code>（常规独占）</td><td>一块物理卡</td><td>卡数</td></tr>
+        <tr><td><code>nvidia.com/gpu</code>（时间片）</td><td>一块卡上的其中一个副本</td><td>物理卡数乘以副本数</td></tr>
+        <tr><td><code>nvidia.com/gpu</code>（MIG · single 策略）</td><td>一个 MIG 设备</td><td>MIG 设备的个数</td></tr>
+        <tr><td><code>nvidia.com/mig-&lt;profile&gt;</code>（MIG · mixed 策略）</td><td>一个该 profile 的 MIG 设备</td><td>按 profile 分组的个数；没开 MIG 的整卡仍报 <code>nvidia.com/gpu</code></td></tr>
+      </tbody>
+    </table>
+    <p>时间片不引入小数，它只是把上报的整数按副本数放大（示例假设，值取自官方示例）：官方示例里节点有 4 张卡（<code>nvidia.com/gpu.count=4</code>）、每卡 replicas=4，节点上报 <code>nvidia.com/gpu: 16</code>；另一处官方示例是 8 张卡配 replicas=10，插件通告 80 份。调度器看的是节点上报的可分配数，所以它看到的是副本计数，不是物理卡数。</p>
+    <p>MIG 走的是另一条路：它不改整数花样的算法，而是换资源名。single 策略要求节点上每块卡都开 MIG、每块至少一个 MIG 设备、且所有 MIG 设备用同一个 profile，这时每个 MIG 设备都报成 <code>nvidia.com/gpu</code>；节点上有多于一种 profile，或者有的卡没开 MIG，才要用 mixed 策略，那时设备按 profile 报成 <code>nvidia.com/mig-…</code>。三种共享里只有 MIG 会改资源名，时间片与 MPS 能动的只有 <code>nvidia.com/gpu</code> 这一类。</p>
+    <p>所以共享路线在 Kubernetes 侧留下的痕迹很小：名字要么不变、要么换成 profile 名，整数要么被乘大、要么按设备个数数。设备怎么变成可申请资源、每个整数从哪来，见<a href="note-device-plugin.html">设备插件页</a>；申请模型本身怎么改，见 <a href="note-dra.html">DRA 页</a>。这里只需记住：计数模型没被共享改变，被改变的是名字与个数的来源。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2>挑哪条路，取决于你愿意让哪一层隔离缺着</h2>
+    <p class="lead">下表是按前文机制推出的倾向，不是定论；每一行的「因为」回指前面的段。</p>
+    <table class="tbl">
+      <thead><tr><th>你的情况</th><th>倾向</th><th>因为</th></tr></thead>
+      <tbody>
+        <tr><td>卡不够用，负载之间互相影响可以接受</td><td>时间片</td><td>只改副本数、不改资源名就能多开出份数；代价是副本之间没有内存与故障隔离</td></tr>
+        <tr><td>要让负载之间不互相挤占显存，还想按比例控算力</td><td>MPS</td><td>守护进程给显存保护与 SM 百分比限额；但它仍没有客户端间故障隔离，且官方仍标为实验特性</td></tr>
+        <tr><td>多租户，要求一个租户的事影响不到另一个</td><td>MIG</td><td>三种做法里只有 MIG 的内存带宽 QoS、故障隔离与确定 QoS 三项俱全</td></tr>
+        <tr><td>节点已经开了 MIG，还想再共享</td><td>在 MIG 实例上做时间片，别叠 MPS</td><td>开了 MIG 的设备上不支持用 MPS 共享；时间片可以叠在 MIG 实例上</td></tr>
+        <tr><td>想按单卡分别配共享方式</td><td>做不到，只能整节点统一</td><td>时间片与 MPS 都只能整节点施加，同一节点上所有卡共用一种方式</td></tr>
+        <tr><td>卡上有长跑负载，又要改 MIG 切分</td><td>先排出空闲窗口</td><td>改切分只在 GPU 空闲时；改模式或几何前节点可能要封锁甚至重启</td></tr>
+        <tr><td>节点不是 CUDA 支持的 Linux</td><td>排除 MIG</td><td>MIG 只在 CUDA 支持的 Linux 发行版上受支持</td></tr>
+      </tbody>
+    </table>
+    <p>官方文档没有把共享方式与某一类工作负载挂钩，也没有给出任何性能数字，所以「长时、大显存这类负载哪条路更不适合」没有官方答案。按上面几条机制拼起来，本站归纳是这样：时间片不给成比例算力，也不给内存与故障隔离，负载还同处一个故障域；MPS 补上显存与算力限额，故障域仍是公用的；要连故障域都分开，只有 MIG，而它的代价是切分不自由、改切分要等卡空闲，共享方式还只能整节点施加。</p>
+    <p>动手选之前最该问自己三件事：这块卡上的负载之间允不允许互相影响；故障域能不能公用；下一次改配置的窗口在哪里。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-11-30 取用：Kubernetes 文档取 v1.37；NVIDIA 的几份文档与设备插件 README 都是当日滚动版面，官方没有冻结版本标记，只记取用日期。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html">《GPU Operator · GPU Sharing》</a>：支撑时间片的定义、副本逐个分配给 Pod、副本间无内存与故障隔离、副本数把上报整数放大（含 4 卡配 replicas=4 上报 16 的示例）、可做时间片的资源类型，以及插件不感知副本配置变化。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-mig.html">《GPU Operator · MIG》</a>：支撑 MIG Manager 管节点配置、single 与 mixed 策略各自暴露什么资源名与各自的选择条件、改配置要求卡上没有用户负载、可能要封锁甚至重启。</li>
+        <li><a href="https://github.com/NVIDIA/k8s-device-plugin">《NVIDIA Kubernetes Device Plugin README》</a>：支撑共享分时间片与 MPS 两种、两者互斥且都只能整节点施加、时间片下每个负载都能访问整块 GPU 显存并共处一个故障域、MPS 的空间切分与显存和算力限额、MPS 仍算实验特性、开了 MIG 的设备上不支持 MPS，以及通告份数的示例。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/tesla/mig-user-guide/introduction.html">《MIG User Guide · Introduction》</a>：支撑 MIG 的定位是切成互相隔离的实例、多租户下一个用户不影响其他用户、给出确定的 QoS 与故障隔离，以及各实例在整条内存通路上走互相隔离的路径。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/tesla/mig-user-guide/concepts.html">《MIG User Guide · Concepts》</a>：支撑 GPU 实例由内存片与 GPU 引擎组成、内存片独占自己的容量与带宽、SM 片还能再切成计算实例、profile 是预定义的且片数够就能混合搭配，以及 MPS 目前不提供客户端之间的故障隔离。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/tesla/mig-user-guide/deployment-considerations.html">《MIG User Guide · Deployment Considerations》</a>：支撑 MIG 只在 CUDA 支持的 Linux 发行版上受支持。</li>
+        <li><a href="https://docs.nvidia.com/deploy/mps/index.html">《NVIDIA Multi-Process Service》</a>：支撑 MPS 是能在 NVIDIA GPU 上共享的轻量运行时服务。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/">《Manage Resources for Containers》</a>：支撑扩展资源是 <code>kubernetes.io</code> 之外的完全限定资源名、数量必须是整数、不能超卖，以及调度器按节点上报的可分配数判断 Pod 是否适配。</li>
+        <li><a href="https://kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/">《Schedule GPUs》</a>：支撑装好设备插件后集群出现的可调度自定义资源、GPU 只写 limits，以及 request 与 limit 同时给出时必须相等。</li>
+        <li>官方没写：共享方式与训练这类长时、大显存工作负载的关系，以及任何性能损失数字。上文的归纳是本站按已取证的机制推出的，不是官方说法。</li>
+        <li>官方同一页自相矛盾处：一处写 replicas 标签与上报容量一致，另一处示例却是 replicas=4 而上报容量为 16，两处对不上。以示例与「物理卡数乘以副本数」的规则为准，replicas 标签并不等于上报容量。</li>
+        <li>官方没把显存列为 Kubernetes 可申请的资源名；时间片下也没有官方给出的显存上限。</li>
+        <li>profile 名与各片对应的比例，是官方在具体产品上的示例与设计常量，不当机型规格前提。设备申请与计数的完整模型见<a href="note-device-plugin.html">设备插件页</a>，申请模型本身的变化见 <a href="note-dra.html">DRA 页</a>。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
