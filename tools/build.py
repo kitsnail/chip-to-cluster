@@ -102,6 +102,8 @@ PAGES = {
                         '存储是一条从介质到文件系统的链，每个词对应链上的一环。'),
     'note-csi-shared-fs': Page('CSI 交付一个卷：访问模式划出边界，共享文件系统把边界挪到网络上', 'leaf', '04-storage', 'csi',
                         'CSI 把存储系统接进 Kubernetes，共享文件系统则决定多个 Pod 能否同时读写同一份数据。'),
+    'note-dataset-checkpoint': Page('数据集读与 checkpoint 写：压力落在相反的两层，不该按同一块卷规划', 'leaf', '04-storage', 'data',
+                        '数据集是持续的小块读，checkpoint 是周期性的大块写，两者对存储的要求不同。'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
                         '这一页不存在：链接可能写错，或这一页还没写。'),
 }

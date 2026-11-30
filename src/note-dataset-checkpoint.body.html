@@ -1,0 +1,216 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念 · 选型</p>
+    <h1>数据集读与 checkpoint 写：压力落在相反的两层，不该按同一块卷规划</h1>
+    <p class="sub">读完你能说清三件事：读这一侧把压力交给哪一层、写这一侧交给哪一层；两者压到同一块卷上为什么会互相拖累；同卷与分卷各自付出什么、什么情况该选哪边。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>读把压力交给缓存与并行，写把压力交给带宽与容量；两条方向相反的路共用一块卷，就会互相挤兑。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词，读和写各有自己的把手</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次，这里只给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">DataLoader</span>数据加载器</h3>
+        <p>训练里负责取数据的组件，默认在主进程同步加载，主进程得等数据到位才能继续。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">worker</span>加载子进程</h3>
+        <p>加载器另起的独立子进程，让加载与训练并行，而不是串在一起。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">checkpoint</span>检查点</h3>
+        <p>训练周期性把整份参数存下来的一份快照，续训时拿它恢复。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">readahead</span>预读</h3>
+        <p>内核提前把文件数据读进页缓存，好让后来的读命中缓存、不再等磁盘。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">page cache</span>页缓存</h3>
+        <p>内核拿内存缓存文件页的地方，读命中它就不碰设备。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">dirty page</span>脏页</h3>
+        <p>已经改过、还没写回设备的页缓存；攒到阈值会触发回写。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>两条相反方向的 I/O 落在同一条存储链上，一个要藏延迟、一个要搬大块</h2>
+    <p class="lead">一个训练任务从共享存储持续读数据集，每轮结束又把整份参数写成 checkpoint（示例假设）。读供不上，GPU 就空等；若是同步写入，写不完这一轮就收不了尾。两边都要碰这条存储链（链上各段的名字见<a href="note-storage-terms.html">存储认词</a>），方向却相反：一边求快而小，一边求一次搬走一大块。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 420" role="img" aria-label="左右两条相反的路：左侧数据集读持续小块，压力交到缓存与并行；右侧 checkpoint 写周期大块，压力交到带宽与容量；两条路在底部汇进同一块卷" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<text x="30" y="28" font-size="12" fill="#64748b">本站的讲述顺序：左右两条相反的路，往不同的层压</text>
+
+<rect x="40" y="48" width="420" height="78" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="250" y="78" font-size="14" font-weight="700" fill="#312e81" text-anchor="middle">① 数据集读：持续、小块</text>
+<text x="250" y="102" font-size="12.5" fill="#312e81" text-anchor="middle">读供不上，GPU 就空等</text>
+<line x1="250" y1="130" x2="250" y2="166" stroke="#475569" stroke-width="1.6" marker-end="url(#dc)"/>
+
+<rect x="40" y="170" width="420" height="112" rx="8" fill="#fffbeb" stroke="#b45309"/>
+<text x="250" y="200" font-size="13" font-weight="700" fill="#b45309" text-anchor="middle">压力交给「把单次延迟藏起来」</text>
+<text x="250" y="224" font-size="12.5" fill="#b45309" text-anchor="middle">worker 并行加载、预读、页缓存</text>
+<text x="250" y="247" font-size="12.5" fill="#b45309" text-anchor="middle">缓存一被刷掉，藏起来的延迟又露出来</text>
+
+<rect x="540" y="48" width="420" height="78" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="750" y="78" font-size="14" font-weight="700" fill="#312e81" text-anchor="middle">② checkpoint 写：周期、大块</text>
+<text x="750" y="102" font-size="12.5" fill="#312e81" text-anchor="middle">同步写不完，这一轮收不了尾</text>
+<line x1="750" y1="130" x2="750" y2="166" stroke="#475569" stroke-width="1.6" marker-end="url(#dc)"/>
+
+<rect x="540" y="170" width="420" height="112" rx="8" fill="#fffbeb" stroke="#b45309"/>
+<text x="750" y="200" font-size="13" font-weight="700" fill="#b45309" text-anchor="middle">压力交给「一次搬走一大块」</text>
+<text x="750" y="224" font-size="12.5" fill="#b45309" text-anchor="middle">带宽、容量、单轮时长</text>
+<text x="750" y="247" font-size="12.5" fill="#b45309" text-anchor="middle">写突发放到同一条链上，抬高读的延迟</text>
+
+<line x1="250" y1="286" x2="250" y2="318" stroke="#475569" stroke-width="1.6" marker-end="url(#dc)"/>
+<line x1="750" y1="286" x2="750" y2="318" stroke="#475569" stroke-width="1.6" marker-end="url(#dc)"/>
+
+<rect x="160" y="322" width="680" height="66" rx="8" fill="#fff1f2" stroke="#be123c"/>
+<text x="500" y="350" font-size="14" font-weight="700" fill="#9f1239" text-anchor="middle">同一块卷：同一条链路、同一个页缓存池</text>
+<text x="500" y="373" font-size="12.5" fill="#9f1239" text-anchor="middle">两条路汇到这里互相挤兑，于是分叉成「同卷还是分卷」</text>
+</svg></div>
+      <figcaption><b>读法：</b>左右两条从上往下，是两条路各自把压力压到的层；两条箭头在底部汇进同一块卷，表示同卷时抢的是同一样东西。</figcaption>
+    </figure>
+    <p>把两条路拆开看，压力并不落在同一个地方：读那边要的是把单次延迟藏住，写那边要的是一次能搬多少、能存下多少。先看读这一侧把压力往哪儿交。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ROADS</p>
+    <h2>读把压力交给缓存与并行，写把压力交给带宽与容量：两条路走的是不同的层</h2>
+    <p class="lead">承接上一节：两边的压力各自落在哪一层，就是这一节的枢纽。下面拿同一组问题各问两边一次，看它们各自拿什么来接。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th></th><th>数据集读</th><th>checkpoint 写</th></tr></thead>
+      <tbody>
+        <tr><td>访问形态</td>
+          <td>持续、小块、高频</td>
+          <td>周期、大块、突发</td></tr>
+        <tr><td>一次要藏起来或搬走的</td>
+          <td>单次延迟，让读不落到设备上</td>
+          <td>整份参数的字节量</td></tr>
+        <tr><td>应用层怎么接</td>
+          <td>另起 worker 子进程异步加载、用固定内存，让加载与训练重叠</td>
+          <td>只存 state dict，按 rank 分片写，异步保存前先在内存里留一份安全副本</td></tr>
+        <tr><td>内核层怎么接</td>
+          <td>预读提前读进页缓存；再通告顺序访问、只读一次（NOREUSE 自 Linux 6.3 起才生效）、或提前读、用完释放</td>
+          <td>脏页攒到阈值由后台线程写出，产生写入的进程自己也随阈值被节流</td></tr>
+        <tr><td>网络层怎么接</td>
+          <td>NFS 缓存文件属性（acregmin 默认 3 秒）、用 nconnect 开到至多 16 条连接；CephFS 的缓存降元数据延迟</td>
+          <td>读写都变成网络流量：NFS 靠 RPC 往服务端送，Ceph 客户端直达 OSD、OSD 再代它复制</td></tr>
+        <tr><td>接不住时坏在哪</td>
+          <td>拿到最长批次的那个 worker 拖住所有设备，GPU 空等</td>
+          <td>同步时写不完拖长单轮；无论同步异步，写者都会被自己攒出的脏页节流</td></tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      <p>一处容易混：CephFS 那种缓存降的是元数据延迟，不是文件数据页；数据页能不能在客户端缓存要另看协议——NFS 有把只读数据页缓存到本地盘的 fsc，O_DIRECT 还能把数据缓存整个关掉。</p>
+    </div>
+    <p>两边都各自有接法，接的却是同一条链上的同几种资源：缓存与带宽。落到同一块卷上，表里最后两行就开始互相作对——写突发会去刷读刚用上的缓存，读的抢占会拖慢回写。下一节看这份互抢具体怎么发生。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">COST</p>
+    <h2>两条路的代价先在缓存和带宽上兑现，落到同一块卷就互相挤兑</h2>
+    <p class="lead">上一节说两边抢的是缓存与带宽；这一节把代价摊开，看各自的接法在哪里撑不住，以及同卷时它们怎么互相拖累。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>读靠缓存，缓存一被刷掉就落空</h3>
+        <p>预读只在发起得够早、期间缓存页没被其他活动刷掉时才有用。写突发就是这种活动，读好不容易藏起来的延迟又露回来。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>读靠并行，最慢的 worker 拖住全组</h3>
+        <p>某个设备拿到更长的批次，所有设备都得等最后完成的那个。数据一不均，并行反而变成成片的空等。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>写靠带宽，脏页攒多先被节流的是写者</h3>
+        <p>脏页到后台阈值，回写线程开始写；到更高的阈值，产生写入的进程自己就开始被节流，流式写变慢。多攒点脏页能让写更有效；zone 填满触发回收时进程也会被节流，单进程没法再拿全部内存缓冲写出。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>写靠异步，先花一份内存</h3>
+        <p>异步保存要先把整份 state_dict 拷进暂存处，造出对训练安全的副本，与计算重叠时性能最佳；重叠不上，这份拷贝就白花。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">5</span>同卷时块层优先放行读，写只能靠兜底</h3>
+        <p>deadline 调度器把请求从调度队列搬去派发队列时总是优先读，只用 writes_starved 每若干次塞一些写进来防饿死。写没有断，但一直排在读后面。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">6</span>同卷时共享文件系统把两股流量塞进同一张网</h3>
+        <p>NFS 的请求与回复都走 RPC，客户端还会先把应用的写滞住；Ceph 客户端直达 OSD、OSD 再代它复制，复制流量也压在同一张网上——默认只有一张 public 网络。</p>
+      </div>
+    </div>
+    <p>这些代价说明，同一块卷上两条路不会相安无事：读的保护措施反过来惩罚写，写的突发又惩罚读。既然抢的是物理资源，要分开就得从物理层分，不只是挪个目录。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2>分开要落到链路，不是目录：分卷换后端才隔带宽，同卷只省申请与容量</h2>
+    <p class="lead">上一节停在「分开要从物理层分」；下表按前文机制给出倾向，不是定论，多数行的「因为」回指前面某一节。</p>
+    <table class="tbl">
+      <thead><tr><th>你的情况</th><th>倾向</th><th>因为</th></tr></thead>
+      <tbody>
+        <tr><td>checkpoint 频繁，和数据集读一起在热路径上</td>
+          <td>分卷，最好落到不同后端</td>
+          <td>写突发会把读延迟抬起来；只有换到不同后端分卷才把带宽分开，页缓存池仍是整机共用（见上一节第 1、5 张卡）。</td></tr>
+        <tr><td>存储紧张，checkpoint 间隔也长</td>
+          <td>同卷，但至少用 subPath 分目录</td>
+          <td>同卷省一份申请与容量，subPath 只把文件隔开；带宽与缓存仍共用，挤兑还在，只是低频时能忍。</td></tr>
+        <tr><td>数据集要被多个节点同时读</td>
+          <td>读卷用能多节点读的共享文件系统</td>
+          <td>单节点读写只到一台机器，跨节点同时读要靠共享文件系统（做法见<a href="note-csi-shared-fs.html">CSI 与共享文件系统</a>）。</td></tr>
+        <tr><td>只有单个 Pod 读写、量也小</td>
+          <td>一个卷分 subPath 就够</td>
+          <td>同卷分路径做得到，挂载之后访问模式也不替你把写挡住。</td></tr>
+        <tr><td>还没压测，只想先起来</td>
+          <td>先分目录、把写异步化，再按实测决定</td>
+          <td>分目录不隔资源，异步只是把落盘挪出训练线程、暂存拷贝仍占训练侧时间；两样能把最痛的部分先降下来，但不该当成终点。</td></tr>
+      </tbody>
+    </table>
+    <p>选之前先问自己三件事：checkpoint 多久一次、有多大、能不能异步；数据集是不是要被多个节点读；存储能不能给两套后端。三问里只要有一个答「高频」「跨节点」「能」，就已经偏向分卷。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-11-30 取用；PyTorch 文档取 2.15，Kubernetes 文档取 v1.37，man-pages 取 6.19；Linux 内核文档与 Ceph 文档为滚动版面，官方没有版本标记。</li>
+        <li><a href="https://pytorch.org/tutorials/recipes/recipes/tuning_guide.html">《PyTorch 性能调优配方》</a>：支撑加载器默认同步、另起 worker 让加载与训练重叠、按负载调 worker 数、固定内存让拷贝更快且异步、最慢的 worker 拖住所有设备。</li>
+        <li><a href="https://man7.org/linux/man-pages/man2/readahead.2.html">《readahead(2)》</a>：支撑预读是把数据提前读进页缓存，只有在发起够早、期间缓存页没被刷掉时才不让读落到磁盘。</li>
+        <li><a href="https://man7.org/linux/man-pages/man2/posix_fadvise.2.html">《posix_fadvise(2)》</a>：支撑应用可以通告顺序访问、只读一次、即将访问与不再访问，内核据此预读或释放缓存。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.15/notes/serialization.html">《PyTorch 序列化》</a>：支撑只存 state dict、默认写未压缩 ZIP64、data/ 每个 storage 一个文件并做 64 字节对齐、小张量会带出整块共享 storage。</li>
+        <li><a href="https://pytorch.org/docs/2.15/distributed.checkpoint.html">《PyTorch 分布式检查点》</a>：支撑每个 checkpoint 至少每 rank 一个文件、原地操作、异步保存先在内存暂存整份副本、与计算重叠时性能最佳。</li>
+        <li><a href="https://pytorch.org/tutorials/recipes/distributed_checkpoint_recipe.html">《分布式检查点配方》</a>：支撑检查点按设备数产出多个文件，以及分布式检查点的格式与 torch.save 本质不同。</li>
+        <li><a href="https://docs.kernel.org/admin-guide/sysctl/vm.html">《内核虚拟内存调参》</a>：支撑脏页到后台阈值触发回写、到更高阈值写者自身被节流、多攒脏页能写得更有效但减少单进程缓冲、zone 回收的额外节流。</li>
+        <li><a href="https://docs.kernel.org/block/deadline-iosched.html">《deadline I/O 调度器》</a>：支撑调度目标偏向读延迟、派发时总是优先读、靠 writes_starved 防止写被饿死。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/storage/volumes/">《Volumes》</a>：支撑用 subPath 把同一个卷分给不同用途、只读挂载不影响别的容器仍读写同一卷。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/storage/persistent-volumes/">《Persistent Volumes》</a>：支撑单节点读写的范围、同节点多个 Pod 仍可读写、访问模式挂载后不强制写保护。</li>
+        <li><a href="https://man7.org/linux/man-pages/man5/nfs.5.html">《nfs(5)》</a>：支撑 RPC 请求与回复都走网络、客户端缓存文件属性且 acregmin 默认 3 秒、客户端滞写应用写入、fsc 与 O_DIRECT、nconnect 至多 16 条连接。</li>
+        <li><a href="https://docs.ceph.com/en/latest/rados/configuration/network-config-ref/">《Ceph 网络配置参考》</a>：支撑客户端直达 OSD、OSD 代客户端复制、默认只有一张 public 网络、客户端流量大时加私有网络。</li>
+        <li><a href="https://docs.ceph.com/en/latest/cephfs/cache-configuration/">《CephFS 缓存配置》</a>：支撑 CephFS 的缓存降的是元数据访问延迟。</li>
+        <li>把读与写分成两条路、再把回写、块层与存储网络拼成「同卷会互抢」这条链，是本站编排；官方没有把数据加载与 checkpoint 并列成一张选型表，也没给「必须分开」的定论。</li>
+        <li>本页没有带测量配置的实测数字，只写定性；nconnect 的 16 条、acregmin 的 3 秒、64 字节对齐等都是文档规定或默认值，不是实测。</li>
+        <li>CephFS 的缓存讲的是元数据延迟，不涉及文件数据页；数据页缓存本页只用 NFS 的 fsc 与 O_DIRECT 说明路径存在，不外推到 CephFS。</li>
+        <li>checkpoint 的恢复与自愈流程、数据加载手册不在本页；卷怎么交付、访问模式与 subPath 的细节见链接页。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
