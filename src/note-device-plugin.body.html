@@ -297,7 +297,10 @@
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>依据是 Kubernetes 官方文档三页：《Device Plugins》、《Resource Management for Pods and Containers》的 Extended resources 一节、《Node Status》的 Capacity and Allocatable 一节，2026-11-30 取用。</li>
+        <li>以下资料均为 2026-11-30 取用：Kubernetes 文档取 v1.37（页面导航的版本选择器标出的当前版本）。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/">《Device Plugins》</a>：支撑 device plugin 框架的用途、向 kubelet 注册所需发送的内容与固定 socket 路径，以及先提供 gRPC 服务再注册的顺序要求。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/">《Resource Management for Pods and Containers》的 Extended resources 一节</a>：支撑扩展资源的命名方式、数量限为整数、在容器 limits 里作键消费，以及调度按 allocatable 评估。</li>
+        <li><a href="https://kubernetes.io/docs/reference/node/node-status/">《Node Status》的 Capacity and Allocatable 一节</a>：支撑 capacity 表示资源总量、allocatable 表示可给普通 Pod 使用的量。</li>
         <li>文档没逐字写 kubelet 调用 ListAndWatch 与 Allocate，页面按文档接口注释与正文的说法写，图中 Allocate 一线不标方向。</li>
         <li>文档没给 device plugin 资源在节点对象里的完整样子，也没写 kubelet 怎样挑出具体哪几块设备；图二的节点状态与数字是示意，数字为示例假设。</li>
         <li>VF 怎么登记成资源，见 <a href="note-sriov.html">SR-IOV 页</a>；DRA、CDI 落到运行时、拓扑对齐不在本页。</li>

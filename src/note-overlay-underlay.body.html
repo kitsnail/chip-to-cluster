@@ -230,13 +230,24 @@
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>依据取自 Cilium 1.20.5 文档的 routing、tuning、multicast 页，以及 cmdref 中 cilium-agent 的 --mtu 说明；Calico 3.33 (latest) 文档的 determine-best-networking、vxlan-ipip、local-subnet-l2-reachability、mtu 页。取用日期 2026-11-29，版本取各页标题所示。</li>
-        <li>外层用底层认识的地址，「节点 IP」「Pod IP」在 Calico 原文里是举例。「不封装则沿途要有办法把 Pod IP 送到对的节点」是由封装的定义反推的结论；Calico 只让节点之间 BGP 对等的做法是个特例，物理网络不必知道 Pod IP，代价是集群外路由不到。「到了对端节点再把外层拆掉」是封装的应有之义，两家文档没写由哪个组件拆，本页不展开。</li>
-        <li>Calico 的「cluster routes」是该文档给 Calico 内部路由起的名字；「默认情况下 VXLAN 池由 Felix 编程」是默认，原文随后给了改配置的办法，不是必然。Cilium 文档需要 BGP 时只指向一份已标为 deprecated 的 kube-router 指南，没说 Cilium 自己如何与 ToR 对等，本页不据此判断 Cilium 是否支持 BGP。</li>
-        <li>「怎么挑」一节的倾向是依据前面机制做的归纳。Calico 只说「本地部署最常见」是不封装加 BGP，官方没有给出满足什么条件就该选哪条的判据；封装外层包头的具体字段、原生路由下物理网络的路由规模上限，本页引用的几页都没写。</li>
-        <li>Cilium 文档未说明：同一节点上的 Pod 之间的流量是否经过物理网卡，本页不下结论。Cilium 会自动探测底层设备的 MTU，但未说明探测结果是否已扣除封装开销，本页不据此推断；它的 50 字节开销只给了 VXLAN，Calico 的 MTU 表里 IPv6 VXLAN 为 1430，本页不把 50 字节外推到 IPv6。</li>
-        <li>组播：Cilium 组播页 Limitations 称「The operation」须在每个使用组播的 CiliumNode 上做，但文档中「该操作」所指未明确，本页只写到要求 vxlan 模式与 beta。</li>
-        <li>设备直通（如 SR-IOV）与 overlay 的关系本页未研究；Calico 的 localSubnetL2Reachability 等细节本页也未展开。</li>
+        <li>以下资料均为 2026-11-29 取用：Cilium 文档取 1.20.5（各页标题所示）；Calico 文档取 3.33 (latest)（页面标题所示）。</li>
+        <li><a href="https://docs.tigera.io/calico/latest/networking/determine-best-networking">《Determine the best networking option》</a>：overlay 是把 Pod IP 这类底层不认识的包封装进底层认识的外层包，好处是减少对底层网络的依赖，代价是 Pod IP 在集群外一般不可路由；cross-subnet 只在同子网之外封装、同子网内不封包，本地部署最常见的是非 overlay 加 BGP 对等，无法与物理网络对等时可在单一 L2 网络内只让节点之间对等。</li>
+        <li><a href="https://docs.tigera.io/calico/latest/networking/configuring/vxlan-ipip">《VXLAN and IP-in-IP》</a>：官方一般建议不用 overlay，封装只是让底层网络无需认识 workload IP；并说明 cluster routes 是每个节点到其他节点上 Pod 的路由，默认由 Felix 编程（VXLAN 池），IP-in-IP 池与无封装池则交 BGP 分发。</li>
+        <li><a href="https://docs.tigera.io/calico/latest/networking/configuring/local-subnet-l2-reachability">《Local subnet L2 reachability》</a>：只有无封装 IP 池（<code>ipipMode</code> 与 <code>vxlanMode</code> 均为 <code>Never</code>）会为宿主 L2 段应答，封装池从不在该段通告。</li>
+        <li><a href="https://docs.tigera.io/calico/latest/networking/configuring/mtu">《Configure MTU》</a>：网络 MTU 1500 时 IPv4 VXLAN 为 1450、IPv6 VXLAN 为 1430，用 IPv4 VXLAN 时应把物理网络 MTU 减 50。</li>
+        <li><a href="https://docs.cilium.io/en/stable/network/concepts/routing/">《Routing》</a>：未配置时 Cilium 自动跑在 overlay 模式，底层只需节点之间能用 IP/UDP 互通、拓扑无关；封装模式下连接节点的网络无需知道 PodCIDR，原生路由则要求网络能路由 PodCIDR；VXLAN 每包多 50 字节，封装包需底层网络与防火墙放行 8472/UDP（VXLAN，默认）与 6081/UDP（Geneve）。</li>
+        <li><a href="https://docs.cilium.io/en/stable/network/multicast/">《Multicast》</a>：组播是 beta 功能，只在 vxlan 模式、内核 AMD64 ≥ 5.10 与 AArch64 ≥ 6.0 时工作，Limitations 要求该操作在每个使用组播的 CiliumNode 上做。</li>
+        <li><a href="https://docs.cilium.io/en/stable/operations/performance/tuning/">《Performance Tuning》</a>：Cilium 自动探测底层设备 MTU，默认对 Pod endpoint 开启 TCP PLPMTUD，1.9 起引入 eBPF host-routing 以绕过 iptables 与上层主机网络栈。</li>
+        <li><a href="https://docs.cilium.io/en/stable/cmdref/cilium-agent/">《cilium-agent》</a>：可用 <code>--mtu</code> 覆盖自动探测到的 MTU。</li>
+        <li><a href="https://raw.githubusercontent.com/k8snetworkplumbingwg/multus-cni/master/docs/device-resource-assignment.md">《Device Resource Assignment》</a>：Multus 本身不分配设备，设备由 device plugin 通告资源、kubelet 逐容器分配。</li>
+        <li><a href="https://docs.cilium.io/en/stable/network/kubernetes/sr-iov/">《SR-IOV》</a>：页面 HEAD 请求返回 HTTP 404，未据以取材料。</li>
+        <li><a href="https://docs.cilium.io/en/stable/network/kubernetes/multus/">《Multus》</a>：页面 HEAD 请求返回 HTTP 404，未据以取材料。</li>
+        <li>外层用底层认识的地址，「节点 IP」「Pod IP」在 Calico 原文里是举例。「不封装则沿途要有办法把 Pod IP 送到对的节点」是由封装的定义反推的结论；Calico 只让节点之间 BGP 对等的做法是个特例，物理网络不必知道 Pod IP，代价是集群外路由不到。「到了对端节点再把外层拆掉」是封装的应有之义，两家文档没写由哪个组件拆，这一页不展开。</li>
+        <li>Calico 的「cluster routes」是该文档给 Calico 内部路由起的名字；「默认情况下 VXLAN 池由 Felix 编程」是默认，原文随后给了改配置的办法，不是必然。Cilium 文档需要 BGP 时只指向一份已标为 deprecated 的 kube-router 指南，没说 Cilium 自己如何与 ToR 对等，不据此判断 Cilium 是否支持 BGP。</li>
+        <li>「怎么挑」一节的倾向是依据前面机制做的归纳。Calico 只说「本地部署最常见」是不封装加 BGP，官方没有给出满足什么条件就该选哪条的判据；封装外层包头的具体字段、原生路由下物理网络的路由规模上限，引用的几页都没写。</li>
+        <li>Cilium 文档未说明：同一节点上的 Pod 之间的流量是否经过物理网卡，不下结论。Cilium 会自动探测底层设备的 MTU，但未说明探测结果是否已扣除封装开销，不据此推断；它的 50 字节开销只给了 VXLAN，Calico 的 MTU 表里 IPv6 VXLAN 为 1430，不把 50 字节外推到 IPv6。</li>
+        <li>组播：Cilium 组播页 Limitations 称「The operation」须在每个使用组播的 CiliumNode 上做，但文档中「该操作」所指未明确，这一页只写到要求 vxlan 模式与 beta。</li>
+        <li>设备直通（如 SR-IOV）与 overlay 的关系未研究；Calico 的 localSubnetL2Reachability 等细节也未展开。</li>
       </ul>
     </footer>
   </div>

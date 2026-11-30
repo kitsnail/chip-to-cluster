@@ -2,7 +2,7 @@
 
 - 支撑页面：`note-device-plugin`
 - 取用日期：2026-11-30
-- 上游版本：Kubernetes 官方文档《Device Plugins》页（标注 Stable since Kubernetes v1.26；页尾 Last modified July 27, 2026）；《Resource Management for Pods and Containers》页的 Extended resources 一节；《Node Status》页的 Capacity and Allocatable 一节。三份均为取用日期当日抓取，未标版本号的部分以抓取当日线上文档为准。
+- 上游版本：Kubernetes 官方文档《Device Plugins》页（标注 Stable since Kubernetes v1.26；页尾 Last modified July 27, 2026）；《Resource Management for Pods and Containers》页的 Extended resources 一节；《Node Status》页的 Capacity and Allocatable 一节。三份均为 2026-11-30 直连 kubernetes.io 抓取，页面导航的版本选择器标出的当前版本是 v1.37。
 - 中心问题：节点上的一块硬件，怎样变成 Pod 能在 resources.limits 里按名字申请的资源？
 - 逻辑线：缺口链，按设备从出现到被用的先后排。枢纽：「插件把设备交给 kubelet；API Server 里看到的，是 kubelet 报上来的名字和数」（本站归纳：依据第 8、9 行，不是官方原话，也不写成「只」，文档没有说插件不与别的组件通信）。缺口依次是：kubelet 不认识厂商设备（注册）→ 清单怎么变成集群里能申请的名字和数量（通告）→ Pod 申请之后设备怎么交到容器（Allocate）→ 设备坏了数字怎么变（健康）。
 - 来源：2026-11-30 按 ADR-0010 与 ADR-0014 取证，全部是本日重新抓取的官方文档原文（4 份，落盘在本地 scratch，不入库；其中《Advertise Extended Resources for a Node》页取回后未被任何论断引用；其中《Device Plugins》页与上一页 `02-accelerator` 取证时的抓取 sha256 相同）。S1 取证与 S3 语义核对都由 Haiku 5.5 子代理完成（ADR-0015），两者是不同的会话；S2 逐字校验由 `verify_sources.py` 完成，48 条全部通过。

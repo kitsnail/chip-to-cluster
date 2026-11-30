@@ -1,6 +1,7 @@
 # GPUDirect RDMA：网卡直接读写显存，何时直达、何时悄悄降级
 
 - 支撑页面：`note-gdr`
+- 上游版本：NCCL 用户指南环境变量页与 GPU 故障排查页（页眉 NCCL 2.32.3 documentation）；CUDA 文档《GPUDirect RDMA》概览（页眉 GPUDirect RDMA 13.5 documentation）；GPU Operator 文档与 NVIDIA RDG 无版本号
 - 最后核对：2026-11-29（本次会话重新访问官方出处；未访问的条目在表中标明）
 
 ## 问题
