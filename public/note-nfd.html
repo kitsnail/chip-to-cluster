@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>节点标签从哪来：检测与改标签分两个组件做，Pod 才能按标签选中节点</title>
+<meta name="description" content="谁检测节点上的硬件特征、谁把它改成节点标签、内置标签怎么命名、多久更新一次，以及 Pod 怎样按标签选中节点">
+<meta property="og:title" content="节点标签从哪来：检测与改标签分两个组件做，Pod 才能按标签选中节点">
+<meta property="og:description" content="谁检测节点上的硬件特征、谁把它改成节点标签、内置标签怎么命名、多久更新一次，以及 Pod 怎样按标签选中节点">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chip-to-cluster.kitsnail87.workers.dev/note-nfd">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='5'%20fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   ai-cluster-network · 共享样式（派生自 pod-network-survey/src/shared/survey.css）
+   已删除：导航条、学习进度、简版/详版开关、证据 chip、课时/分组卡。
+   保留：设计令牌、hero、sec、card、tbl、figure/figbox、callout、footer。
+   新增：页顶返回入口 .topbar；决策页 .dec-*；手册页 .rb-*；排障页 .ts-*。
+   ============================================================ */
+:root{
+  --ink:#0f172a; --body:#334155; --muted:#56647a; --faint:#5d6c81;
+  /* muted / faint 用于小字，须在 #f6f8fb、#fff 上 ≥4.5:1（WCAG AA）；曾为 #64748b / #94a3b8，分别 4.47 与 2.41 */
+  --line:#e2e8f0; --bg:#f6f8fb; --card:#ffffff;
+  --indigo:#4f46e5; --indigo-bg:#eef2ff; --indigo-line:#c7d2fe;
+  --teal:#0d9488; --teal-bg:#f0fdfa; --teal-line:#99f6e4;
+  --amber:#b45309; --amber-bg:#fffbeb; --amber-line:#fcd34d;
+  --rose:#be123c; --rose-bg:#fff1f2; --rose-line:#fecdd3;
+  --slate:#475569; --slate-bg:#f1f5f9; --slate-line:#cbd5e1;
+  --mono:'SF Mono',ui-monospace,Menlo,Consolas,'Liberation Mono',monospace;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--body);
+  font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif;
+  font-size:15px; line-height:1.75;
+}
+.wrap{max-width:1080px; margin:0 auto; padding:0 20px}
+
+/* ---------- 页顶返回入口：纯链接，不做导航条 ---------- */
+.topbar{background:var(--bg); border-bottom:1px solid var(--line)}
+.topbar .wrap{padding-top:9px; padding-bottom:9px}
+.backlink{display:inline-block; font-size:13px; color:var(--muted); text-decoration:none; padding:2px 10px 2px 8px; border:1px solid var(--line); border-radius:999px; background:#fff}
+.backlink::before{content:"←"; margin-right:6px}
+.backlink:hover{color:var(--indigo); border-color:var(--indigo-line)}
+
+/* ---------- 顶部 ---------- */
+.hero{background:linear-gradient(160deg,#1e1b4b 0%,#312e81 58%,#0f766e 100%); color:#e2e8f0; padding:42px 0 34px}
+.kicker{font-size:12.5px; letter-spacing:.16em; color:#a5b4fc; margin:0 0 10px}
+.hero h1{font-size:29px; line-height:1.35; margin:0 0 10px; color:#fff; font-weight:700}
+.hero .sub{margin:0 0 22px; color:#c7d2fe; font-size:14.5px; max-width:78ch}
+.verdict{background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.22); border-radius:12px; padding:14px 18px}
+.verdict p:last-child{margin-bottom:0}
+.verdict b{color:#fff}
+.verdict .tag{display:inline-block; font-size:12px; color:#0f172a; background:#5eead4; border-radius:999px; padding:1px 10px; margin-right:10px; font-weight:700}
+.stats{display:flex; gap:30px; flex-wrap:wrap; margin-top:22px}
+.stat .v{color:#fff; font-size:20px; font-weight:700; line-height:1.3}
+.stat .k{color:#a5b4fc; font-size:12.5px}
+.hero .readpath{margin:20px 0 0; font-size:13.5px; color:#c7d2fe; max-width:80ch}
+.hero .readpath b{color:#fff}
+.hero .readpath a{color:#5eead4}
+
+/* ---------- 版块 ---------- */
+.sec{padding:38px 0 6px}
+.sec > .wrap > .label, .sec > .label{font-size:12px; letter-spacing:.14em; color:var(--faint); margin:0 0 6px}
+.sec h2{font-size:22px; color:var(--ink); margin:0 0 8px; line-height:1.4}
+.sec .lead{margin:0 0 20px; color:var(--body); font-size:15px; max-width:80ch}
+.sec h3{font-size:16px; color:var(--ink); margin:26px 0 10px}
+.sec h4{font-size:14.5px; color:var(--ink); margin:20px 0 8px}
+p{margin:0 0 12px}
+a{color:var(--indigo)}
+strong{color:var(--ink)}
+code{font-family:var(--mono); font-size:.88em; background:#f1f5f9; border:1px solid var(--line); border-radius:4px; padding:1px 5px; color:#0f172a; overflow-wrap:break-word}
+pre{background:#0f172a; color:#e2e8f0; border-radius:10px; padding:14px 16px; overflow-x:auto; font-family:var(--mono); font-size:12.5px; line-height:1.7; margin:0 0 14px}
+pre code{background:none; border:0; padding:0; color:inherit; white-space:pre; overflow-wrap:normal}
+.cmt{color:#64748b}
+
+/* ---------- 通用卡片 / 标记 ---------- */
+.grid{display:grid; gap:14px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+@media (max-width:820px){.g3{grid-template-columns:1fr} .g2{grid-template-columns:1fr}}
+.card{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+.card h3,.card h4{margin:0 0 6px; font-size:15px; color:var(--ink)}
+.card p:last-child{margin-bottom:0}
+.card .n{display:inline-block; font-family:var(--mono); font-size:11.5px; color:var(--indigo); background:var(--indigo-bg); border-radius:4px; padding:0 6px; margin-right:8px}
+.card.teal{border-color:var(--teal-line); background:var(--teal-bg)}
+.card.warn{border-color:var(--amber-line); background:var(--amber-bg)}
+.card.grey{background:#fbfcfe}
+.mark{font-size:11.5px; font-weight:700; border-radius:999px; padding:0 8px; white-space:nowrap; display:inline-block}
+.mark.ok{background:#ecfdf5; color:#047857; border:1px solid #a7f3d0}
+.mark.warnm{background:var(--amber-bg); color:var(--amber); border:1px solid var(--amber-line)}
+.mark.ask{background:#f1f5f9; color:#475569; border:1px solid var(--line)}
+.pill{display:inline-block; font-size:11.5px; border-radius:6px; padding:1px 8px; background:#f1f5f9; color:var(--muted); border:1px solid var(--line); white-space:nowrap}
+.pill.hi{background:var(--indigo-bg); color:var(--indigo); border-color:var(--indigo-line)}
+.pill.bad{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.pill.good{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+
+/* ---------- 提示块 ---------- */
+.callout{border-left:4px solid var(--indigo); background:var(--indigo-bg); border-radius:0 10px 10px 0; padding:14px 18px; margin:0 0 16px}
+.callout.warn{border-color:var(--amber); background:var(--amber-bg)}
+.callout.danger{border-color:var(--rose); background:var(--rose-bg)}
+.callout.teal{border-color:var(--teal); background:var(--teal-bg)}
+.callout .t{font-weight:700; color:var(--ink); margin:0 0 6px}
+.callout p:last-child{margin-bottom:0}
+.takeaway{display:flex; gap:12px; align-items:baseline; background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 10px 10px 0; padding:11px 16px; margin:0 0 18px; font-size:14.5px; color:var(--ink)}
+.takeaway b{color:var(--indigo); white-space:nowrap; font-size:13px; letter-spacing:.02em}
+
+/* ---------- 表格 ---------- */
+.tbl{width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:13.5px; margin:0 0 16px}
+.tbl th{background:#f1f5f9; color:var(--ink); text-align:left; font-weight:700; padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+.tbl td{padding:10px 12px; border-bottom:1px solid #eef2f7; vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:nth-child(even){background:#fcfdfe}
+.tbl code{white-space:nowrap}
+.tbl.nowrap-1 td:first-child{white-space:nowrap}
+.tbl .c{text-align:center}
+@media (max-width:820px){.tbl{display:block; overflow-x:auto}}
+
+/* ---------- 图：窄屏横向滑动，不压缩 ---------- */
+figure.fig{margin:0 0 20px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 16px 10px}
+figure.fig svg{display:block; width:100%; height:auto}
+figcaption{font-size:12.5px; color:var(--muted); margin-top:10px; padding-top:10px; border-top:1px dashed var(--line)}
+figcaption b{color:var(--ink)}
+.figbox{overflow-x:auto}
+.figbox svg{min-width:760px}
+
+/* ---------- 页脚：来源与口径 ---------- */
+footer{margin-top:46px; padding:20px 0 64px; border-top:1px solid var(--line); font-size:13px; color:var(--muted)}
+footer a{color:var(--muted)}
+footer h4{color:var(--ink); font-size:13.5px; margin:16px 0 6px}
+footer h4:first-child{margin-top:0}
+footer ul{margin:0 0 10px; padding-left:20px}
+footer li{margin:0 0 3px}
+footer code{font-size:12.5px}
+
+/* ============================================================
+   页型样式 · 键值行（决策 / 手册 / 排障共用的版式）
+   一行 = 左侧小标签 .k + 右侧内容 .v；窄屏标签叠到内容上方
+   ============================================================ */
+.dec-status,.dec-gap,.dec-criteria,.dec-cost,.dec-evidence,.dec-revisit,
+.rb-precheck,.rb-step,.rb-rollback,.ts-symptom{
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+  padding:14px 18px; margin:0 0 16px;
+}
+.kv{display:flex; gap:14px; margin:0 0 9px; font-size:14px}
+.kv:last-child{margin-bottom:0}
+.kv > .k{flex:0 0 76px; font-size:12px; color:var(--faint); padding-top:3px}
+.kv > .v{flex:1; min-width:0; margin:0; color:var(--body)}
+.kv > .v > p:last-child,.kv > .v > ul:last-child,.kv > .v > ol:last-child{margin-bottom:0}
+.kv > .v > pre{margin-bottom:0}
+@media (max-width:640px){.kv{flex-direction:column; gap:2px} .kv > .k{flex:none}}
+
+/* ---------- 决策页（D1–D4）：状态 → 结论 → 缺口 → 判据 → 备选 → 代价 → 证据 → 重审 ---------- */
+.dec-status{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 16px; font-size:13.5px}
+.dec-status .st{max-width:100%; font-size:12px; font-weight:700; border-radius:999px; padding:1px 11px; border:1px solid var(--slate-line); background:var(--slate-bg); color:var(--slate)}
+.dec-status .st.is-decided{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+.dec-status .st.is-conditional{background:var(--amber-bg); color:var(--amber); border-color:var(--amber-line)}
+.dec-status .st.is-open{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.dec-status .meta{color:var(--muted)}
+.dec-verdict{background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 12px 12px 0; padding:14px 18px; margin:0 0 16px; font-size:15.5px; color:var(--ink); line-height:1.7}
+.dec-verdict b{color:var(--indigo)}
+.dec-verdict p:last-child{margin-bottom:0}
+.dec-gap{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.dec-gap .kv > .k{color:var(--amber); font-weight:700}
+.dec-criteria{border-left:4px solid var(--teal)}
+.dec-alt{margin:0 0 16px}                         /* 容器：内放 table.tbl */
+.dec-alt .tbl{margin-bottom:0}
+.dec-alt .tbl td.pick,.dec-alt .tbl th.pick{background:var(--teal-bg)}
+.dec-alt .tbl .fit{color:#047857; font-weight:700}
+.dec-alt .tbl .nofit{color:var(--rose); font-weight:700}
+.dec-cost{border-left:4px solid var(--rose); background:var(--rose-bg); border-color:var(--rose-line); border-left-color:var(--rose)}
+.dec-cost .kv > .k{color:var(--rose); font-weight:700}
+.dec-evidence{background:#fbfcfe; font-size:13.5px}
+.dec-revisit{border-left:4px solid var(--slate); background:#fbfcfe}
+.dec-revisit ul{margin:0; padding-left:20px}
+.dec-revisit li{margin:0 0 4px}
+
+/* ---------- 手册页：前置检查 → 步骤（做什么 / 期望输出 / 失败看哪）→ 回滚 ---------- */
+.rb-precheck{border-left:4px solid var(--indigo)}
+.rb-precheck ul{margin:0; padding-left:0; list-style:none}
+.rb-precheck li{position:relative; padding:2px 0 2px 24px; font-size:14px}
+.rb-precheck li::before{content:"☐"; position:absolute; left:2px; top:2px; color:var(--indigo)}
+.rb-steps{list-style:none; margin:0 0 16px; padding:0; counter-reset:rbstep}
+.rb-step{counter-increment:rbstep; padding:0; overflow:hidden}
+.rb-step > .rb-head{display:flex; align-items:baseline; gap:10px; padding:11px 18px; background:#fbfcfe; border-bottom:1px solid var(--line)}
+.rb-step > .rb-head::before{content:counter(rbstep); font-family:var(--mono); font-size:12.5px; font-weight:700; color:#fff; background:var(--indigo); border-radius:6px; padding:0 8px; flex:none}
+.rb-step > .rb-head h3{margin:0; font-size:15.5px; color:var(--ink)}
+.rb-step > .rb-body{padding:12px 18px 8px}
+.rb-do > .k{color:var(--indigo)}
+.rb-expect > .k{color:#047857}
+.rb-fail > .k{color:var(--rose)}
+.rb-rollback{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.rb-rollback h3,.rb-rollback h4{margin:0 0 8px; font-size:15px; color:var(--ink)}
+
+/* ---------- 排障页：症状索引表 → 逐个症状（现象 / 原因 / 检查命令 / 处置）---------- */
+.ts-index{margin:0 0 20px}                        /* 容器：内放 table.tbl，首列放指向 #症状 id 的页内锚点 */
+.ts-index .tbl{margin-bottom:0}
+.ts-index .tbl td:first-child{white-space:nowrap}
+.ts-symptom{scroll-margin-top:16px; border-left:4px solid var(--rose)}
+.ts-symptom > h3{margin:0 0 10px; font-size:16px; color:var(--ink)}
+.ts-phenom > .k{color:var(--rose)}
+.ts-cause > .k{color:var(--amber)}
+.ts-check > .k{color:var(--indigo)}
+.ts-fix > .k{color:#047857}
+
+@media print{.sec{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念</p>
+    <h1>节点标签从哪来：检测与改标签分开两步，Pod 才能按标签选中节点</h1>
+    <p class="sub">这一页回答三件事：节点上的硬件特征由谁检测、由谁写成节点标签；标签多久更新一次；Pod 怎样用它选节点。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>检测的组件把结果发布成 NodeFeature 对象，另一个组件监听它并改节点标签；以 DaemonSet 运行时默认每 60 秒重新检测并打一次标签，Pod 用 nodeSelector 按标签选节点。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词在被需要的地方再展开一次，这里先给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">NFD</span>节点特征发现</h3>
+        <p>检测集群中每个节点的硬件特征，并以节点标签通告出来的一组组件，全称 Node Feature Discovery。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">nfd-worker</span>工作进程</h3>
+        <p>负责特征检测的守护进程，把检测结果发布成 NodeFeature 对象。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">nfd-master</span>主进程</h3>
+        <p>负责连接 Kubernetes API server、更新 Node 对象的守护进程，据此给节点打标签。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">NodeFeature</span>特征对象</h3>
+        <p>worker 把检测到的特征写进 Kubernetes API 的对象，master 监听它。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">特征源</span>feature source</h3>
+        <p>按领域划分的检测单元，例如 CPU、PCI、Kernel，每个源负责自己领域的特征。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">nodeSelector</span>节点选择字段</h3>
+        <p>Pod spec 里的字段，写明目标节点应有的标签；Kubernetes 只把 Pod 调度到具备所列每一个标签的节点上。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>硬件特征要变成可选中的标签，得先有人报告节点上有什么</h2>
+    <p class="lead">设想一个训练任务需要节点具备某类硬件，示例假设：不写具体要哪几个特征。它在 Pod 的 nodeSelector 里写下这个标签，可标签不会凭空出现，得有人把节点上的特征写到节点上。官方的做法是把检测与改标签分给两个组件。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 150" role="img" aria-label="一条因果链：节点硬件特征，经检测，变成 NodeFeature 对象，再改成节点标签，最后 Pod 的 nodeSelector 选中该标签；其中检测与改标签两步标有问号" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dnfd1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="10" y="40" width="170" height="70" rx="10" fill="#475569"/>
+<text x="95" y="68" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">节点硬件特征</text>
+<text x="95" y="90" font-size="12" fill="#fff" text-anchor="middle">示例假设</text>
+<rect x="215" y="40" width="170" height="70" rx="10" fill="#4f46e5"/>
+<text x="300" y="68" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">检测？</text>
+<text x="300" y="90" font-size="12" fill="#fff" text-anchor="middle">谁来报告</text>
+<rect x="420" y="40" width="170" height="70" rx="10" fill="#0d9488"/>
+<text x="505" y="68" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">NodeFeature 对象</text>
+<text x="505" y="90" font-size="12" fill="#fff" text-anchor="middle">检测结果的载体</text>
+<rect x="625" y="40" width="170" height="70" rx="10" fill="#b45309"/>
+<text x="710" y="68" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">改节点标签？</text>
+<text x="710" y="90" font-size="12" fill="#fff" text-anchor="middle">谁来写上去</text>
+<rect x="830" y="40" width="160" height="70" rx="10" fill="#fff" stroke="#475569" stroke-width="1.5"/>
+<text x="910" y="68" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">Pod 的 nodeSelector</text>
+<text x="910" y="90" font-size="12" fill="#0f172a" text-anchor="middle">按标签选节点</text>
+<line x1="180" y1="75" x2="213" y2="75" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd1)"/>
+<line x1="385" y1="75" x2="418" y2="75" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd1)"/>
+<line x1="590" y1="75" x2="623" y2="75" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd1)"/>
+<line x1="795" y1="75" x2="828" y2="75" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd1)"/>
+</svg></div>
+      <figcaption><b>读法：</b>箭头从左到右，表示一步推出下一步。两处问号是缺口：检测由谁做，改标签由谁做，见下两节。</figcaption>
+    </figure>
+    <p>缺口落在两处：谁把硬件特征报告出来，谁把它写成节点标签。下一节先看检测这一侧。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">DETECT</p>
+    <h2>检测这一侧：nfd-worker 把结果发布成 NodeFeature 对象，每个节点应运行一个实例</h2>
+    <p class="lead">缺口的前一半是检测。检测按领域分成特征源，每个节点的检测结果先发布成 NodeFeature 对象，打标签由 nfd-master 完成。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 230" role="img" aria-label="两行示意：每个节点上运行一个 nfd-worker，它发布本节点的 NodeFeature 对象" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dnfd2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="40" y="20" width="380" height="80" rx="10" fill="#fff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="60" y="40" font-size="12" fill="#475569">节点 A</text>
+<rect x="70" y="50" width="140" height="36" rx="8" fill="#4f46e5"/>
+<text x="140" y="73" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">nfd-worker</text>
+<line x1="210" y1="68" x2="618" y2="68" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd2)"/>
+<text x="520" y="60" font-size="12" fill="#0f172a" text-anchor="middle">发布（创建或更新）</text>
+<rect x="620" y="46" width="300" height="44" rx="8" fill="#0d9488"/>
+<text x="770" y="73" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">NodeFeature 对象（节点 A）</text>
+<rect x="40" y="130" width="380" height="80" rx="10" fill="#fff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="60" y="150" font-size="12" fill="#475569">节点 B</text>
+<rect x="70" y="160" width="140" height="36" rx="8" fill="#4f46e5"/>
+<text x="140" y="183" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">nfd-worker</text>
+<line x1="210" y1="178" x2="618" y2="178" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd2)"/>
+<text x="520" y="170" font-size="12" fill="#0f172a" text-anchor="middle">发布（创建或更新）</text>
+<rect x="620" y="156" width="300" height="44" rx="8" fill="#0d9488"/>
+<text x="770" y="183" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">NodeFeature 对象（节点 B）</text>
+</svg></div>
+      <figcaption><b>读法：</b>每行是一个节点。箭头从 nfd-worker 指向它为本节点创建或更新的 NodeFeature 对象，表示发布的方向；把它变成节点标签，是下一个组件的事。</figcaption>
+    </figure>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>运行方式</h3>
+        <p>nfd-worker 优先以 Kubernetes DaemonSet 方式运行，每个节点应运行一个实例。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>检测按领域分</h3>
+        <p>特征源包括 CPU、Kernel、Memory、Network、PCI、Storage、System、USB、Custom、Local。每个源检测自己领域的特征。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>发布的是对象</h3>
+        <p>worker 为本节点创建或更新 NodeFeature 对象，把检测结果交给 API；把它变成节点标签的，是下一个组件。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>用户自定义的源</h3>
+        <p>Local 特征源读取 /etc/kubernetes/node-feature-discovery/features.d/ 下的特征文件，标签名按文件里写的名字使用，见下节。</p>
+      </div>
+    </div>
+    <p>检测这一侧把观察结果发布到 API。缺口的后一半，是谁把它写到节点上。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">LABEL</p>
+    <h2>打标签这一侧：nfd-master 监听 NodeFeature，把它列出的标签写到节点上</h2>
+    <p class="lead">检测的结果先发布在 API 里，缺口的后一半由 nfd-master 来补。它连接 API server，监听 NodeFeature 对象，再去更新节点的标签。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 200" role="img" aria-label="nfd-master 监听 NodeFeature 对象，并更新 Node 对象的标签" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dnfd3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="40" y="60" width="260" height="60" rx="10" fill="#0d9488"/>
+<text x="170" y="86" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">NodeFeature 对象</text>
+<text x="170" y="106" font-size="12" fill="#fff" text-anchor="middle">由 worker 发布</text>
+<rect x="370" y="60" width="260" height="60" rx="10" fill="#4f46e5"/>
+<text x="500" y="86" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">nfd-master</text>
+<text x="500" y="106" font-size="12" fill="#fff" text-anchor="middle">连接 API server</text>
+<rect x="700" y="60" width="260" height="60" rx="10" fill="#b45309"/>
+<text x="830" y="86" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">Node 对象</text>
+<text x="830" y="106" font-size="12" fill="#fff" text-anchor="middle">节点标签</text>
+<line x1="370" y1="90" x2="302" y2="90" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd3)"/>
+<text x="336" y="82" font-size="12" fill="#0f172a" text-anchor="middle">监听</text>
+<line x1="630" y1="90" x2="698" y2="90" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd3)"/>
+<text x="664" y="82" font-size="12" fill="#0f172a" text-anchor="middle">更新</text>
+<text x="500" y="168" font-size="12" fill="#475569" text-anchor="middle">NodeFeature 里列出的标签，创建到节点上（允许的标签命名空间受控）</text>
+</svg></div>
+      <figcaption><b>读法：</b>箭头从 nfd-master 出发。指向 NodeFeature 对象的是「监听」，表示它盯着这个对象；指向 Node 对象的是「更新」，表示它去改节点。动作的发出方是中间的 nfd-master。</figcaption>
+    </figure>
+    <p>标签叫什么，取决于特征来自哪里。内置特征源与自定义特征，命名规则不一样。</p>
+    <table class="tbl">
+      <thead><tr><th>特征来源</th><th>标签名怎么来</th></tr></thead>
+      <tbody>
+        <tr><td>内置特征源</td><td><code>feature.node.kubernetes.io/&lt;源名&gt;-&lt;特征名&gt;</code>，示例：<code>feature.node.kubernetes.io/cpu-cpuid.AESNI</code>（示例标签）</td></tr>
+        <tr><td>local 与 custom</td><td>按特征文件或规则里写的名字使用（<code>&lt;namespace&gt;/&lt;name&gt;</code>），不加源名或文件名前缀；未写命名空间的名字，目前会自动加上 <code>feature.node.kubernetes.io/</code> 前缀</td></tr>
+      </tbody>
+    </table>
+    <p>标签的命名空间部分（前缀）由 nfd 控制。下面两条是 nfd-master 的运行方式。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>运行位置</h3>
+        <p>nfd-master 以 Deployment 运行，默认优先放在 master 节点上；找不到 master 节点时，运行在工作节点上。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>能改的不止标签</h3>
+        <p>nfd-master 依据 nfd-worker 与第三方扩展的请求，修改节点的标签，也能修改污点（让节点排斥一组 Pod 的标记）与扩展资源。下面的更新与使用，说的是标签。</p>
+      </div>
+    </div>
+    <p>到这里，检测与改标签两步都交代了。标签多久更新一次，交给下一节。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">REFRESH</p>
+    <h2>标签每隔一个间隔重新打一次，特征变化后最多等一个间隔才生效</h2>
+    <p class="lead">标签不是写一次就不管。nfd-worker 按间隔重新检测并更新 NodeFeature 对象，由 nfd-master 处理成节点标签，节点也随之按同一个间隔重新打标签；这个间隔叫 sleep-interval，由 worker 的配置项 core.sleepInterval 设置。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 150" role="img" aria-label="时间轴：左侧特征变化，右侧节点标签更新；两点之间用括号标出最长延迟一个 sleep-interval" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<line x1="60" y1="90" x2="940" y2="90" stroke="#475569" stroke-width="2"/>
+<circle cx="150" cy="90" r="7" fill="#4f46e5"/>
+<text x="150" y="64" font-size="13" font-weight="700" fill="#4f46e5" text-anchor="middle">特征变化</text>
+<circle cx="600" cy="90" r="7" fill="#0d9488"/>
+<text x="600" y="64" font-size="13" font-weight="700" fill="#0d9488" text-anchor="middle">重新检测并打标签</text>
+<line x1="150" y1="118" x2="600" y2="118" stroke="#b45309" stroke-width="1.5"/>
+<line x1="150" y1="110" x2="150" y2="126" stroke="#b45309" stroke-width="1.5"/>
+<line x1="600" y1="110" x2="600" y2="126" stroke="#b45309" stroke-width="1.5"/>
+<text x="375" y="140" font-size="12" fill="#b45309" text-anchor="middle">最多延迟一个 sleep-interval（默认 60 秒）</text>
+</svg></div>
+      <figcaption><b>读法：</b>时间从左到右。特征在左边的点变化，标签在右边的点重新打上；括号表示这段等待，最长为一个 sleep-interval。</figcaption>
+    </figure>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>默认周期</h3>
+        <p>以 DaemonSet 运行时，节点默认每 60 秒重新打一次标签。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>改间隔</h3>
+        <p>core.sleepInterval 可以改这个间隔，它是两次特征重新检测之间的间隔，也是重新打标签的间隔。设为非正数时，不再重新检测或打标签。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>变化的延迟</h3>
+        <p>特征变化后，标签最多延迟一个 sleep-interval 才出现或消失。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>没写的</h3>
+        <p>官方没写标签更新是否实时；写了的是上面的间隔、DaemonSet 下的默认值，以及最长延迟。</p>
+      </div>
+    </div>
+    <p>节点上的标签有了更新周期，接下来看 Pod 怎样用它。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">USE</p>
+    <h2>Pod 用 nodeSelector 写下标签，Kubernetes 只把它调度到具备所列每一个标签的节点上</h2>
+    <p class="lead">NFD 的标签由 nfd-master 写上，Pod 按标签选节点。nodeSelector 是 Kubernetes 里最简单、也被推荐的节点选择约束。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 170" role="img" aria-label="示意：Pod 的 nodeSelector 写了一个 NFD 标签，调度到带有该标签的节点；没有该标签的节点不在候选之内" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dnfd4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="30" y="50" width="300" height="80" rx="10" fill="#4f46e5"/>
+<text x="180" y="78" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">Pod：nodeSelector</text>
+<text x="180" y="98" font-size="12" fill="#fff" text-anchor="middle">写标签（示例）</text>
+<text x="180" y="116" font-size="12" fill="#fff" text-anchor="middle">feature.node.kubernetes.io/cpu-cpuid.AESNI</text>
+<line x1="330" y1="90" x2="648" y2="90" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd4)"/>
+<text x="489" y="82" font-size="12" fill="#0f172a" text-anchor="middle">调度到</text>
+<rect x="650" y="50" width="320" height="80" rx="10" fill="#0d9488"/>
+<text x="810" y="78" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">节点：带有该标签</text>
+<text x="810" y="100" font-size="12" fill="#fff" text-anchor="middle">标签由 NFD 写上</text>
+<text x="500" y="160" font-size="12" fill="#475569" text-anchor="middle">没有该标签的节点，不在候选之内</text>
+</svg></div>
+      <figcaption><b>读法：</b>箭头从 Pod 指向节点，表示 Pod 被调度到带有它所写标签的节点上。这是示例假设下的示意；标签名为示例，不列标签清单。</figcaption>
+    </figure>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>节点也有标签</h3>
+        <p>节点和其他 Kubernetes 对象一样带有标签。可以手动添加，Kubernetes 也会自动给集群里所有节点加上一组标准标签。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>nodeSelector 的含义</h3>
+        <p>在 Pod 的 spec 里加 nodeSelector 字段，写明目标节点应有的标签。Kubernetes 只把 Pod 调度到具备所列每一个标签的节点上。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>NFD 的示例</h3>
+        <p>NFD 快速上手的示例，在 Pod 的 nodeSelector 里写了一个 NFD 标签。示例让 Pod 指向这个特征。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>用标签做隔离</h3>
+        <p>若用节点标签做隔离，官方建议选 kubelet 无法修改的标签键。</p>
+      </div>
+    </div>
+    <p>这里的标签是 NFD 写上去的。它和 device plugin 怎么分工，是最后一个问题。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">RELATION</p>
+    <h2>和 device plugin 怎么分工，官方没有写，这里不下判断</h2>
+    <p class="lead">NFD 的标签由检测与改标签两个组件写成；device plugin 那一侧的登记流程，在设备插件页讲。两者的分界，官方未述。</p>
+    <table class="tbl">
+      <thead><tr><th>官方写了</th><th>官方没写</th></tr></thead>
+      <tbody>
+        <tr><td>NFD 也可选地通告扩展资源</td><td>标签与 device plugin 注册的资源，怎样分工</td></tr>
+        <tr><td>特征文件的一种用途，是让 NFD 之外的 Pod（如 device plugin）检测特征</td><td>NFD 与 device plugin 是替代还是并存</td></tr>
+      </tbody>
+    </table>
+    <p>device plugin 那一侧怎么走，见<a href="note-device-plugin.html">设备插件页</a>，这里不重讲。</p>
+    <p>官方对两边分工未述，这里不作结论。接下来是版本前提与没有展开的部分。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">BOUNDARY</p>
+    <h2>版本与边界：快速上手对应 v0.20.1，其余组件与规则在这里不展开</h2>
+    <p class="lead">机制讲完了：一个组件检测，一个组件改标签，Pod 按标签选。最后看版本前提，以及没有展开的部分。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>版本</h3>
+        <p>NFD 文档 stable 版页头标 v0.20.1。快速上手页写明，这些步骤部署的是 v0.20.1；在 master 文档里，它们安装的是开发版本。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>兼容的 Kubernetes</h3>
+        <p>介绍页写明，NFD 兼容 Kubernetes v1.24 及以上版本。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>没有展开的部分</h3>
+        <p>NFD 由四个组件构成，上面只讲了检测与改标签的两个；其余组件、NodeFeatureRule 的写法，以及自定义特征源的细节，没有展开。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>成熟度</h3>
+        <p>介绍页与快速上手页没有给 NFD 标注成熟度，这里也不写。</p>
+      </div>
+    </div>
+    <p>回到开头的问题：检测的组件发布 NodeFeature 对象，另一个组件改节点标签，标签按间隔更新，Pod 用 nodeSelector 选中它。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/get-started/introduction.html">《Introduction》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/get-started/quick-start.html">《Quick start》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/nfd-worker.html">《NFD-Worker》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/nfd-master.html">《NFD-Master》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/customization-guide.html">《Customization guide》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/reference/worker-configuration-reference.html">《Worker configuration reference》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/">《Assigning Pods to Nodes》</a>，Kubernetes 文档，2026-11-30 取用</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/">《Taints and Tolerations》</a>，Kubernetes 文档，2026-11-30 取用</li>
+        <li>官方没写：标签与 device plugin 的分工；标签更新是否实时；以 DaemonSet 之外方式运行 nfd-worker 时的周期。</li>
+        <li>本站归纳：缺口链「检测、打标签、更新、使用」的先后，是本站的讲述顺序，官方没有这个划分。</li>
+        <li>示例标签 feature.node.kubernetes.io/cpu-cpuid.AESNI 与示例场景均为示例，不列标签清单。</li>
+        <li>设备进到 Pod 的上下文见 <a href="02-accelerator.html#discover">加速器与设备接入</a>。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
+</main>
+</body>
+</html>
