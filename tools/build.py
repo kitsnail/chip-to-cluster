@@ -69,6 +69,8 @@ PAGES = {
                         '两块设备在 PCIe 树上隔多远怎么判断，ACS、IOMMU、VFIO、ATS 各在哪一步把数据拦到绕道'),
     'note-nccl-collective': Page('NCCL 与集合通信：路径上变量能碰四件事，其中算法与距离上限不设时由 NCCL 自行选择', 'leaf', '01-overview', 'backend',
                         'AllReduce 这类集合操作在 NCCL 里是什么，环境变量能碰路径上的哪四件事，以及怎样看见 NCCL 选了什么'),
+    'note-switch-topology': Page('交换机拓扑：包先上行再下行，路由保证无环的前提一破，等待环就可能出现', 'leaf', '01-overview', 'backend',
+                        'fat-tree 把交换机分成哪几层，节点上的网卡有哪两种接法，up-down 路由为什么不成环、哪些情形会打破它'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
                         '这一页不存在：链接可能写错，或这一页还没写。'),
 }
