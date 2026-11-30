@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>卡坏掉的证据离硬件最近，说「该摘了」的那句话离硬件最远</title>
+<meta name="description" content="同一句「某卡不响应」在指标、错误码与节点问题三层各留什么痕迹、读每层各要付什么代价，以及 PCIe 链路错误落在哪一层。">
+<meta property="og:title" content="卡坏掉的证据离硬件最近，说「该摘了」的那句话离硬件最远">
+<meta property="og:description" content="同一句「某卡不响应」在指标、错误码与节点问题三层各留什么痕迹、读每层各要付什么代价，以及 PCIe 链路错误落在哪一层。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chip-to-cluster.kitsnail87.workers.dev/note-device-observability">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='5'%20fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   ai-cluster-network · 共享样式（派生自 pod-network-survey/src/shared/survey.css）
+   已删除：导航条、学习进度、简版/详版开关、证据 chip、课时/分组卡。
+   保留：设计令牌、hero、sec、card、tbl、figure/figbox、callout、footer。
+   新增：页顶返回入口 .topbar；决策页 .dec-*；手册页 .rb-*；排障页 .ts-*。
+   ============================================================ */
+:root{
+  --ink:#0f172a; --body:#334155; --muted:#56647a; --faint:#5d6c81;
+  /* muted / faint 用于小字，须在 #f6f8fb、#fff 上 ≥4.5:1（WCAG AA）；曾为 #64748b / #94a3b8，分别 4.47 与 2.41 */
+  --line:#e2e8f0; --bg:#f6f8fb; --card:#ffffff;
+  --indigo:#4f46e5; --indigo-bg:#eef2ff; --indigo-line:#c7d2fe;
+  --teal:#0d9488; --teal-bg:#f0fdfa; --teal-line:#99f6e4;
+  --amber:#b45309; --amber-bg:#fffbeb; --amber-line:#fcd34d;
+  --rose:#be123c; --rose-bg:#fff1f2; --rose-line:#fecdd3;
+  --slate:#475569; --slate-bg:#f1f5f9; --slate-line:#cbd5e1;
+  --mono:'SF Mono',ui-monospace,Menlo,Consolas,'Liberation Mono',monospace;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--body);
+  font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif;
+  font-size:15px; line-height:1.75;
+}
+.wrap{max-width:1080px; margin:0 auto; padding:0 20px}
+
+/* ---------- 页顶返回入口：纯链接，不做导航条 ---------- */
+.topbar{background:var(--bg); border-bottom:1px solid var(--line)}
+.topbar .wrap{padding-top:9px; padding-bottom:9px}
+.backlink{display:inline-block; font-size:13px; color:var(--muted); text-decoration:none; padding:2px 10px 2px 8px; border:1px solid var(--line); border-radius:999px; background:#fff}
+.backlink::before{content:"←"; margin-right:6px}
+.backlink:hover{color:var(--indigo); border-color:var(--indigo-line)}
+
+/* ---------- 顶部 ---------- */
+.hero{background:linear-gradient(160deg,#1e1b4b 0%,#312e81 58%,#0f766e 100%); color:#e2e8f0; padding:42px 0 34px}
+.kicker{font-size:12.5px; letter-spacing:.16em; color:#a5b4fc; margin:0 0 10px}
+.hero h1{font-size:29px; line-height:1.35; margin:0 0 10px; color:#fff; font-weight:700}
+.hero .sub{margin:0 0 22px; color:#c7d2fe; font-size:14.5px; max-width:78ch}
+.verdict{background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.22); border-radius:12px; padding:14px 18px}
+.verdict p:last-child{margin-bottom:0}
+.verdict b{color:#fff}
+.verdict .tag{display:inline-block; font-size:12px; color:#0f172a; background:#5eead4; border-radius:999px; padding:1px 10px; margin-right:10px; font-weight:700}
+.stats{display:flex; gap:30px; flex-wrap:wrap; margin-top:22px}
+.stat .v{color:#fff; font-size:20px; font-weight:700; line-height:1.3}
+.stat .k{color:#a5b4fc; font-size:12.5px}
+.hero .readpath{margin:20px 0 0; font-size:13.5px; color:#c7d2fe; max-width:80ch}
+.hero .readpath b{color:#fff}
+.hero .readpath a{color:#5eead4}
+
+/* ---------- 版块 ---------- */
+.sec{padding:38px 0 6px}
+.sec > .wrap > .label, .sec > .label{font-size:12px; letter-spacing:.14em; color:var(--faint); margin:0 0 6px}
+.sec h2{font-size:22px; color:var(--ink); margin:0 0 8px; line-height:1.4}
+.sec .lead{margin:0 0 20px; color:var(--body); font-size:15px; max-width:80ch}
+.sec h3{font-size:16px; color:var(--ink); margin:26px 0 10px}
+.sec h4{font-size:14.5px; color:var(--ink); margin:20px 0 8px}
+p{margin:0 0 12px}
+a{color:var(--indigo)}
+strong{color:var(--ink)}
+code{font-family:var(--mono); font-size:.88em; background:#f1f5f9; border:1px solid var(--line); border-radius:4px; padding:1px 5px; color:#0f172a; overflow-wrap:break-word}
+pre{background:#0f172a; color:#e2e8f0; border-radius:10px; padding:14px 16px; overflow-x:auto; font-family:var(--mono); font-size:12.5px; line-height:1.7; margin:0 0 14px}
+pre code{background:none; border:0; padding:0; color:inherit; white-space:pre; overflow-wrap:normal}
+.cmt{color:#64748b}
+
+/* ---------- 通用卡片 / 标记 ---------- */
+.grid{display:grid; gap:14px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+@media (max-width:820px){.g3{grid-template-columns:1fr} .g2{grid-template-columns:1fr}}
+.card{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+.card h3,.card h4{margin:0 0 6px; font-size:15px; color:var(--ink)}
+.card p:last-child{margin-bottom:0}
+.card .n{display:inline-block; font-family:var(--mono); font-size:11.5px; color:var(--indigo); background:var(--indigo-bg); border-radius:4px; padding:0 6px; margin-right:8px}
+.card.teal{border-color:var(--teal-line); background:var(--teal-bg)}
+.card.warn{border-color:var(--amber-line); background:var(--amber-bg)}
+.card.grey{background:#fbfcfe}
+.mark{font-size:11.5px; font-weight:700; border-radius:999px; padding:0 8px; white-space:nowrap; display:inline-block}
+.mark.ok{background:#ecfdf5; color:#047857; border:1px solid #a7f3d0}
+.mark.warnm{background:var(--amber-bg); color:var(--amber); border:1px solid var(--amber-line)}
+.mark.ask{background:#f1f5f9; color:#475569; border:1px solid var(--line)}
+.pill{display:inline-block; font-size:11.5px; border-radius:6px; padding:1px 8px; background:#f1f5f9; color:var(--muted); border:1px solid var(--line); white-space:nowrap}
+.pill.hi{background:var(--indigo-bg); color:var(--indigo); border-color:var(--indigo-line)}
+.pill.bad{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.pill.good{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+
+/* ---------- 提示块 ---------- */
+.callout{border-left:4px solid var(--indigo); background:var(--indigo-bg); border-radius:0 10px 10px 0; padding:14px 18px; margin:0 0 16px}
+.callout.warn{border-color:var(--amber); background:var(--amber-bg)}
+.callout.danger{border-color:var(--rose); background:var(--rose-bg)}
+.callout.teal{border-color:var(--teal); background:var(--teal-bg)}
+.callout .t{font-weight:700; color:var(--ink); margin:0 0 6px}
+.callout p:last-child{margin-bottom:0}
+.takeaway{display:flex; gap:12px; align-items:baseline; background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 10px 10px 0; padding:11px 16px; margin:0 0 18px; font-size:14.5px; color:var(--ink)}
+.takeaway b{color:var(--indigo); white-space:nowrap; font-size:13px; letter-spacing:.02em}
+
+/* ---------- 表格 ---------- */
+.tbl{width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:13.5px; margin:0 0 16px}
+.tbl th{background:#f1f5f9; color:var(--ink); text-align:left; font-weight:700; padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+.tbl td{padding:10px 12px; border-bottom:1px solid #eef2f7; vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:nth-child(even){background:#fcfdfe}
+.tbl code{white-space:nowrap}
+.tbl.nowrap-1 td:first-child{white-space:nowrap}
+.tbl .c{text-align:center}
+@media (max-width:820px){.tbl{display:block; overflow-x:auto}}
+
+/* ---------- 图：窄屏横向滑动，不压缩 ---------- */
+figure.fig{margin:0 0 20px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 16px 10px}
+figure.fig svg{display:block; width:100%; height:auto}
+figcaption{font-size:12.5px; color:var(--muted); margin-top:10px; padding-top:10px; border-top:1px dashed var(--line)}
+figcaption b{color:var(--ink)}
+.figbox{overflow-x:auto}
+.figbox svg{min-width:760px}
+
+/* ---------- 页脚：来源与口径 ---------- */
+footer{margin-top:46px; padding:20px 0 64px; border-top:1px solid var(--line); font-size:13px; color:var(--muted)}
+footer a{color:var(--muted)}
+footer h4{color:var(--ink); font-size:13.5px; margin:16px 0 6px}
+footer h4:first-child{margin-top:0}
+footer ul{margin:0 0 10px; padding-left:20px}
+footer li{margin:0 0 3px}
+footer code{font-size:12.5px}
+
+/* ============================================================
+   页型样式 · 键值行（决策 / 手册 / 排障共用的版式）
+   一行 = 左侧小标签 .k + 右侧内容 .v；窄屏标签叠到内容上方
+   ============================================================ */
+.dec-status,.dec-gap,.dec-criteria,.dec-cost,.dec-evidence,.dec-revisit,
+.rb-precheck,.rb-step,.rb-rollback,.ts-symptom{
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+  padding:14px 18px; margin:0 0 16px;
+}
+.kv{display:flex; gap:14px; margin:0 0 9px; font-size:14px}
+.kv:last-child{margin-bottom:0}
+.kv > .k{flex:0 0 76px; font-size:12px; color:var(--faint); padding-top:3px}
+.kv > .v{flex:1; min-width:0; margin:0; color:var(--body)}
+.kv > .v > p:last-child,.kv > .v > ul:last-child,.kv > .v > ol:last-child{margin-bottom:0}
+.kv > .v > pre{margin-bottom:0}
+@media (max-width:640px){.kv{flex-direction:column; gap:2px} .kv > .k{flex:none}}
+
+/* ---------- 决策页（D1–D4）：状态 → 结论 → 缺口 → 判据 → 备选 → 代价 → 证据 → 重审 ---------- */
+.dec-status{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 16px; font-size:13.5px}
+.dec-status .st{max-width:100%; font-size:12px; font-weight:700; border-radius:999px; padding:1px 11px; border:1px solid var(--slate-line); background:var(--slate-bg); color:var(--slate)}
+.dec-status .st.is-decided{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+.dec-status .st.is-conditional{background:var(--amber-bg); color:var(--amber); border-color:var(--amber-line)}
+.dec-status .st.is-open{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.dec-status .meta{color:var(--muted)}
+.dec-verdict{background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 12px 12px 0; padding:14px 18px; margin:0 0 16px; font-size:15.5px; color:var(--ink); line-height:1.7}
+.dec-verdict b{color:var(--indigo)}
+.dec-verdict p:last-child{margin-bottom:0}
+.dec-gap{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.dec-gap .kv > .k{color:var(--amber); font-weight:700}
+.dec-criteria{border-left:4px solid var(--teal)}
+.dec-alt{margin:0 0 16px}                         /* 容器：内放 table.tbl */
+.dec-alt .tbl{margin-bottom:0}
+.dec-alt .tbl td.pick,.dec-alt .tbl th.pick{background:var(--teal-bg)}
+.dec-alt .tbl .fit{color:#047857; font-weight:700}
+.dec-alt .tbl .nofit{color:var(--rose); font-weight:700}
+.dec-cost{border-left:4px solid var(--rose); background:var(--rose-bg); border-color:var(--rose-line); border-left-color:var(--rose)}
+.dec-cost .kv > .k{color:var(--rose); font-weight:700}
+.dec-evidence{background:#fbfcfe; font-size:13.5px}
+.dec-revisit{border-left:4px solid var(--slate); background:#fbfcfe}
+.dec-revisit ul{margin:0; padding-left:20px}
+.dec-revisit li{margin:0 0 4px}
+
+/* ---------- 手册页：前置检查 → 步骤（做什么 / 期望输出 / 失败看哪）→ 回滚 ---------- */
+.rb-precheck{border-left:4px solid var(--indigo)}
+.rb-precheck ul{margin:0; padding-left:0; list-style:none}
+.rb-precheck li{position:relative; padding:2px 0 2px 24px; font-size:14px}
+.rb-precheck li::before{content:"☐"; position:absolute; left:2px; top:2px; color:var(--indigo)}
+.rb-steps{list-style:none; margin:0 0 16px; padding:0; counter-reset:rbstep}
+.rb-step{counter-increment:rbstep; padding:0; overflow:hidden}
+.rb-step > .rb-head{display:flex; align-items:baseline; gap:10px; padding:11px 18px; background:#fbfcfe; border-bottom:1px solid var(--line)}
+.rb-step > .rb-head::before{content:counter(rbstep); font-family:var(--mono); font-size:12.5px; font-weight:700; color:#fff; background:var(--indigo); border-radius:6px; padding:0 8px; flex:none}
+.rb-step > .rb-head h3{margin:0; font-size:15.5px; color:var(--ink)}
+.rb-step > .rb-body{padding:12px 18px 8px}
+.rb-do > .k{color:var(--indigo)}
+.rb-expect > .k{color:#047857}
+.rb-fail > .k{color:var(--rose)}
+.rb-rollback{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.rb-rollback h3,.rb-rollback h4{margin:0 0 8px; font-size:15px; color:var(--ink)}
+
+/* ---------- 排障页：症状索引表 → 逐个症状（现象 / 原因 / 检查命令 / 处置）---------- */
+.ts-index{margin:0 0 20px}                        /* 容器：内放 table.tbl，首列放指向 #症状 id 的页内锚点 */
+.ts-index .tbl{margin-bottom:0}
+.ts-index .tbl td:first-child{white-space:nowrap}
+.ts-symptom{scroll-margin-top:16px; border-left:4px solid var(--rose)}
+.ts-symptom > h3{margin:0 0 10px; font-size:16px; color:var(--ink)}
+.ts-phenom > .k{color:var(--rose)}
+.ts-cause > .k{color:var(--amber)}
+.ts-check > .k{color:var(--indigo)}
+.ts-fix > .k{color:#047857}
+
+@media print{.sec{break-inside:avoid}}
+/* note-device-observability 专属样式：三格深浅轴不压缩，窄屏横向滑动，字号不被缩到看不清 */
+.figbox.wide svg{min-width:940px}
+</style>
+</head>
+<body>
+<main>
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念 · 信号</p>
+    <h1>卡坏掉的证据离硬件最近，说「该摘了」的那句话离硬件最远</h1>
+    <p class="sub">读完你能说清三件事：同一句「某卡不响应」在三个深度上各留什么形状的痕迹、读每一层各要付什么代价；哪几条信号够格把卡摘掉、哪几条只够让人去看一眼；PCIe 链路的错误落在哪一层。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>痕迹先落在最靠硬件的那一层，也最便宜，可它只说得出一块卡的一个字段；够格让人把卡摘掉的只有三处——指标层的 failure、错误码层 In-Operation 列里指到 <code>RESET_GPU</code> 的那一条、Ready 撑过 grace period 后被打上 taint 的 NodeCondition；CONTACT_SUPPORT 属调查那一列，其余都只够让人去看。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>八个词分住三层：越往下越早出现，越往上越接近判定</h2>
+    <p class="lead">坏掉的东西自己不会举手，它只在某一层留一条痕迹。痕迹的名字有的是官方术语，有的只是这里的短写法——<code>cond</code>、<code>warn</code>、<code>replay</code> 三个是缩写，正式说法在各句里；这里只给名字和一句话，用到哪一层再展开。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">Xid</span>驱动写的错误标识符</h3>
+        <p>驱动在事件发生时写进内核日志的一个编号，是那一行若干字段中的一个，编号本身不解自明。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">GUID</span>卡的唯一标识</h3>
+        <p>GUID 是每块卡唯一且不变的标识；设备 ID 才是它在总线上的位置。两者齐备的那一行，在第一条 Xid 之前。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">watch</span>字段与持续收集</h3>
+        <p>字段是一份读数定义，watch 是按间隔持续收集它的动作；字段清单本身只是目录。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">warn</span>warning 与 failure</h3>
+        <p>健康检查的两个等级：前者不阻止当前工作完成，后者意味着当前工作很可能受损或中断。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">cond</span>Event 与 NodeCondition</h3>
+        <p>节点问题检测的两条出口：临时且影响有限的报 Event，永久且让节点对 Pod 不可用的报 NodeCondition。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">replay</span>链路上的重发</h3>
+        <p>PCIe 链路上重发的事务会被计数，连续 4 次之后计数滚转一次，链路跟着重训。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">RESET_GPU</span>复位动作键</h3>
+        <p>Xid 目录给的一类租户动作键，属于 In-Operation 那一列；Investigatory 那一列对应的是 CONTACT_SUPPORT。键的含义要查定义，不能照名字猜。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">grace</span>等待时长</h3>
+        <p>控制面打 taint 之前要等的那段时间；只有 Ready 为 Unknown 或 False 撑过它才会打上，默认 50 秒。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>「某卡不响应」这条报错本身不指方向，因为同一句症状在三个深度上各留一种痕迹</h2>
+    <p class="lead">假设一个八卡的节点，训练跑到第三十分钟时有一块卡不响应——卡数与时点都是假设。报错里只有症状，没有方向。症状要先在某个地方留下痕迹才读得到，而能留下痕迹的地方就那么几处：卡上的测量值被收集到主机内存、驱动往内核日志写一行、集群把节点的状态收进 API。这三处按离硬件的远近排开，就是深浅轴。排开不是为了分类，是因为你得先知道往哪看，才可能看到。</p>
+    <figure class="fig">
+      <div class="figbox wide">
+<svg viewBox="0 0 920 500" role="img" aria-label="深浅轴示意：同一句症状在指标层、错误码层、节点层各留一种痕迹，越靠下越早、越碎、越便宜，越靠上越迟、越笼统、越接近判定" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<text x="10" y="20" font-size="13" font-weight="700" fill="#64748b">示意：一句「某卡不响应」在三个深度上各留一种痕迹，代价与判定力都跟着深度走</text>
+<text x="232" y="64" font-size="11" font-weight="700" fill="#475569">痕迹长什么样</text>
+<text x="460" y="64" font-size="11" font-weight="700" fill="#475569">读它要先付什么</text>
+<text x="700" y="64" font-size="11" font-weight="700" fill="#475569">它能定什么</text>
+<path d="M78 452 L78 112" stroke="#94a3b8" stroke-width="2" fill="none"/>
+<polygon points="78,104 72,118 84,118" fill="#94a3b8"/>
+<text x="60" y="282" font-size="11.5" font-weight="700" fill="#475569" text-anchor="middle" transform="rotate(-90 60 282)">越往上：更迟、更笼统、更接近判定</text>
+<rect x="110" y="74" width="770" height="30" rx="9" fill="#fff1f2" stroke="#fecdd3" stroke-width="1.6"/>
+<text x="495" y="94" font-size="12.5" font-weight="700" text-anchor="middle" fill="#be123c">判定：这一条够不够把卡摘掉</text>
+<rect x="110" y="118" width="770" height="94" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<rect x="122" y="126" width="94" height="26" rx="8" fill="#fff" stroke="#475569" stroke-width="1.6"/>
+<text x="169" y="144" font-size="12.5" font-weight="700" text-anchor="middle" fill="#334155">节点层</text>
+<text x="169" y="172" font-size="11" text-anchor="middle" fill="#475569">最迟</text>
+<text x="169" y="190" font-size="11" text-anchor="middle" fill="#475569">最笼统</text>
+<text x="232" y="140" font-size="12" fill="#334155">Event（临时、影响有限）</text>
+<text x="232" y="160" font-size="12" fill="#334155">NodeCondition（永久、让节点</text>
+<text x="232" y="180" font-size="12" fill="#334155">对 Pod 不可用）</text>
+<text x="460" y="140" font-size="12" fill="#334155">要有人先写规则，要等调用间隔</text>
+<text x="460" y="160" font-size="12" fill="#334155">轮到它；成了 condition 之后，</text>
+<text x="460" y="180" font-size="12" fill="#334155">还要 Ready 撑过 grace period 才成 taint</text>
+<text x="700" y="140" font-size="12" fill="#334155">一个条件：这个节点还能不能</text>
+<text x="700" y="160" font-size="12" fill="#334155">收 Pod</text>
+<rect x="110" y="232" width="770" height="94" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<rect x="122" y="240" width="94" height="26" rx="8" fill="#fff" stroke="#475569" stroke-width="1.6"/>
+<text x="169" y="258" font-size="12.5" font-weight="700" text-anchor="middle" fill="#334155">错误码层</text>
+<text x="169" y="286" font-size="11" text-anchor="middle" fill="#475569">一行一条</text>
+<text x="169" y="304" font-size="11" text-anchor="middle" fill="#475569">能定位到卡</text>
+<text x="232" y="254" font-size="12" fill="#334155">内核日志里的一行，带总线设备</text>
+<text x="232" y="274" font-size="12" fill="#334155">功能号；身份在第一条之前那行</text>
+<text x="460" y="254" font-size="12" fill="#334155">先按 NVRM: Xid 找全，再查目录、</text>
+<text x="460" y="274" font-size="12" fill="#334155">按优先级取第一条匹配规则，</text>
+<text x="460" y="294" font-size="12" fill="#334155">再查动作定义</text>
+<text x="700" y="254" font-size="12" fill="#334155">一条编号加两个动作键：先恢复</text>
+<text x="700" y="274" font-size="12" fill="#334155">继续跑，还是进一步查或上报</text>
+<rect x="110" y="346" width="770" height="94" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<rect x="122" y="354" width="94" height="26" rx="8" fill="#fff" stroke="#4f46e5" stroke-width="1.6"/>
+<text x="169" y="372" font-size="12.5" font-weight="700" text-anchor="middle" fill="#4f46e5">指标层</text>
+<text x="169" y="400" font-size="11" text-anchor="middle" fill="#475569">最早</text>
+<text x="169" y="418" font-size="11" text-anchor="middle" fill="#475569">最碎、最便宜</text>
+<text x="232" y="368" font-size="12" fill="#334155">每块卡每个字段一个样本，只落在</text>
+<text x="232" y="388" font-size="12" fill="#334155">主机内存里</text>
+<text x="460" y="368" font-size="12" fill="#334155">开 watch、按间隔收；样本会丢，</text>
+<text x="460" y="388" font-size="12" fill="#334155">host engine 一退出就没了</text>
+<text x="700" y="368" font-size="12" fill="#334155">warning（不阻止当前工作）与</text>
+<text x="700" y="388" font-size="12" fill="#334155">failure（工作很可能受损）</text>
+<rect x="110" y="456" width="770" height="30" rx="9" fill="#eef2ff" stroke="#c7d2fe" stroke-width="1.6"/>
+<text x="495" y="476" font-size="12.5" font-weight="700" text-anchor="middle" fill="#4f46e5">硬件：GPU、它的链路、卡上的计数器</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>沿左侧轴从最下面的硬件往上读到最上面的判定，轴上的箭头朝上，意思是每上一格，痕迹出现得更迟、更笼统，离判定也更近。拿最下面一格试一次：指标层保留的是一块卡的一个字段一个样本，读它只要开一个 watch、设一个间隔，代价最小，换来的却是它只说得出「这个字段不像话」，说不出「摘掉它」。</figcaption>
+    </figure>
+    <p>图里三格的价钱差得很远，而且方向是反的：越靠下越早、越碎、越便宜，越靠上越迟、越笼统、越接近一句话。所以读的顺序只能从下往上——先在最便宜的那层看有没有东西，再一层层往上买判定力。下一节从最下面那格开始。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">METRICS</p>
+    <h2>指标层能一直开着、间隔可调，代价是样本只在主机内存里，随时会丢</h2>
+    <p class="lead">回到轴上最下面一层。这里的痕迹是卡上每个字段的样本，靠 watch 收集，它便宜到可以在作业跑着的时候一直开着。代价就写在它便宜的地方：样本只留在主机内存、字段清单只是目录、健康结果只覆盖已经启用的规则。</p>
+    <div class="grid g2">
+      <div class="card teal">
+        <h3><span class="n">1</span>开与读：被动、可长开、间隔自己定</h3>
+        <p>watch 是被动的，可以在作业运行期间一直开着；间隔按操作者能多快响应来定，不只看最快能收到多快。<code>-s</code> 后面每个字母是一个系统的 watch，<code>p</code> 是 PCIe，<code>-c</code> 才是读数。</p>
+<pre><code>$ dcgmi health -g 1 -s mpi
+Health monitor systems set successfully.
+$ dcgmi health -g 1 -c
+Health Monitor Report</code></pre>
+        <p><code>-g 1</code> 里的 1 是组号，组要先建好；<code>-c</code> 打出来的是逐卡的健康报告。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">2</span>样本会丢，而且丢得不打招呼</h3>
+        <p>缓存在主机内存里，受 watch 上限约束，会丢掉老样本，host engine 一退出就全没了。要留过一夜，得把样本导到别的时间序列系统去。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>字段清单是目录，不是探测</h3>
+        <p>清单给的是每个字段的编号、短名与说明，官方原话就是一份元数据目录，不是硬件探测；列出来的字段，换一块卡、换一代卡、换一个平台照样可能取不到。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>Healthy 不等于每个子系统都看过</h3>
+        <p>Healthy 只说明没有一条已启用的健康规则在保留数据里找到事故；它既不说明每个子系统都被看过，也不等于跑过压测。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">5</span>warning 与 failure 之间的那条线</h3>
+        <p>warning 是查出问题但不阻止当前工作完成，该查、将来该处理；failure 是关键问题，当前工作很可能受损或中断，通常意味着终止作业并做健康分析。这是整层唯一能走到「摘」的东西。</p>
+      </div>
+      <div class="card grey">
+        <h3><span class="n">6</span>样本还得有出口</h3>
+        <p>交给监控系统的通常不是 <code>dcgmi</code>，是 exporter：它在 <code>:9400</code> 的 <code>/metrics</code> 上出 Prometheus 指标，采哪些指标由一份三列 collector CSV 挑；这里的 <code>-c</code> 是设默认采集间隔、默认 30000 毫秒，与上面 <code>dcgmi health -c</code> 那个「打出报告」的 <code>-c</code> 不是同一件事。</p>
+      </div>
+    </div>
+    <p>所以指标层能说趋势、能一直开着，却说不出具体哪一刻出了什么事——样本的质量只到字段。要事件的原文，得往上走一格，到驱动写日志的地方去。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">CODES</p>
+    <h2>错误码层一行一条事件，够定位到具体哪张卡，但读它之前先要付三道手续</h2>
+    <p class="lead">往上走一格，痕迹从样本变成事件：驱动在事件发生时往内核日志里写一行。这一层买得到定位力——一行就能指到具体哪张卡，代价是在读到那行之前，你得先找全、先确认身份、先查目录。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>痕迹落在哪，怎么才算找全</h3>
+        <p>这类消息先写进内核日志缓冲区，再按发行版进 journal、落进 <code>/var/log/messages</code> 或 <code>/var/log/syslog</code> 这样的文件。官方给的找全办法是按 <code>NVRM: Xid</code> 一词 grep：不全找，就只看得见碰巧翻到的那条。</p>
+<pre><code>$ grep "NVRM: Xid" /var/log/messages /var/log/syslog
+$ journalctl -k | grep "NVRM: Xid"</code></pre>
+        <p>原文只给了 grep 这个词；两个文件和 journal 是同页上一句说的落点，命令行按这两处组出来。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">2</span>身份不在出错那行，在它前面那行</h3>
+        <p>日志里第一条 Xid 之前有一行写着该卡的 GUID 与设备 ID；GUID 是这块卡唯一且不变的标识。之后每一行都带设备 ID，也就是总线的设备功能号。从中间开始截一段日志，卡是谁就丢了。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>编号不解自明，得配目录</h3>
+        <p>编号只是一个标识符，要照目录走四步：先取编号、留全上下文与时间戳、记下型号与驱动版本；再查它的适用性；同时出现多条时按优先级取第一条满足条件的规则；最后查动作定义。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>两个严重度不是一个字段</h3>
+        <p>消息里报出来的严重度，和条件本身的严重度与影响，要分两栏看。混成一栏，就会把「消息说得很重」当成「条件真的很重」。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">5</span>两个动作列，落成三个动作键</h3>
+        <p>目录给租户两列动作：In-Operation 用于恢复或继续运行，Investigatory 用于进一步调查或上报。动作再落成 <code>RESET_GPU</code>、<code>RESTART_APP</code>、<code>CONTACT_SUPPORT</code> 这样的键，定义在 Guidance Classes 里，不能照键名猜。</p>
+      </div>
+      <div class="card grey">
+        <h3><span class="n">6</span>要交出去时的出口</h3>
+        <p><code>nvidia-bug-report.sh</code> 以 root 跑，收内核日志与驱动自己收的日志，出一个压缩文件，报给 NVIDIA 时附上。</p>
+      </div>
+    </div>
+    <p>这一层给的已经很像判决：一条带编号、带卡、带动作键的事件。可它写在本机的盘上，谁把盘上的字读成集群看得懂的东西，它没管。再往上一格，就是管这件事的。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">NPD</p>
+    <h2>节点问题检测把前两层汇成节点状态，代价是离硬件最远、也最笼统</h2>
+    <p class="lead">上一层写下的日志只在本机。要让它进到能影响调度的地方，得有人把日志读成节点状态——这正是轴上最上面那格，代价也最重：最迟、最笼统。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>为什么要这一层</h3>
+        <p>这些问题对上游各层本来是不可见的，看不见，Kubernetes 就继续往坏节点上排 Pod。节点问题检测器的用处是把它们变成上层看得见的东西。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>两条出口按永久与否分流</h3>
+        <p>让节点对 Pod 不可用的永久问题，报成 NodeCondition；影响有限但还有信息量的临时问题，报成 Event。它的 Kubernetes exporter 照这个分法上报。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>谁去查，多久查一次</h3>
+        <p>每种查法是一个 problem daemon，跑在同一个进程里；自定义插件按 <code>invoke_interval</code> 被调用，原文示例全局 30s、单条规则 7s，间隔不同的规则各跑各的调度。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">4</span>condition 之后还有一道控制面</h3>
+        <p>condition 只是状态。Ready 为 Unknown 或 False 超过 <code>NodeMonitorGracePeriod</code>（默认 50 秒），控制面才打 unreachable 或 not-ready 的 taint；Unknown 的定义是节点控制器在 grace period 内没听到这个节点的消息。</p>
+<pre><code>$ kubectl describe node &lt;insert-node-name-here&gt;</code></pre>
+        <p>占位符照原文写，看输出里的 Conditions 一段：Ready 一行是 Unknown、False 还是 True，后面才谈得上 taint。</p>
+      </div>
+    </div>
+    <p>到这一层，问题才成为集群看得见的状态，可它只给你一个条件：这个节点还能不能收 Pod。为什么不能，得回到下面两层去取。剩下的问题是，一条硬件故障在这三层里究竟落哪——下一节拿 PCIe 链路问这一句。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PCIE</p>
+    <h2>PCIe 链路的错误落在错误码层，指标层把它转成失败条件，节点层默认不认识它</h2>
+    <p class="lead">前面三节的例子都绕开了链路。把链路放回来，它的痕迹不在最上面，在错误码层——就是那层把「一处硬件坏了」记成一条带编号的事件的地方。链路由根复合体、交换芯片与端点一级级串成，这棵树长什么样，在 <a href="note-pcie-topology.html">PCIe 拓扑</a> 一页看。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>落在这一层的证据就是编号本身</h3>
+        <p>目录自己举的示例消息，就是一块卡掉总线。<code>nvidia-smi</code> 为此留了一个专门的返回码 15：GPU 掉总线，或已经访问不到。链路的问题一旦到这步，形状和别的 Xid 一样，还是内核日志里的一行。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">2</span>链路自己还有一对计数</h3>
+        <p><code>nvidia-smi -q</code> 的 PCIe 一段里有两项：重置以来的 replay 数，和重置以来的 replay 计数滚转次数。连续 4 次 replay 之后发生一次滚转，滚转会导致重新训练链路。看当前的链路代数与宽度时，还要跟 Max 一起看，不用的时候这两项会被降下来。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">3</span>指标层把这两类挂成失败条件</h3>
+        <p>PCIe watch 就是 <code>-s</code> 里的 <code>p</code>。PCIe 系统下有两条失败条件：<code>DCGM_FR_PCI_REPLAY_RATE</code>，上一分钟 replay 多于 8 次；<code>DCGM_FR_XID_ERROR</code>，报的是与总线或 fabric 错误相关的 Xid。掉总线另有一条 <code>DCGM_FR_FALLEN_OFF_BUS</code>。原文给的输出示例里，replay 那条报出来的等级是 Warning。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>节点层默认没有这条规则</h3>
+        <p>内置规则里与硬件错误有关的那三条，都只按内核日志里 <code>[Hardware Error]</code> 一行的 severity 匹配：corrected 与 recoverable 报成临时，fatal 报成一个 permanent 的条件。整份文件里没有一条匹配 NVRM 或 Xid 的规则，所以链路的 Xid 要进节点状态，得自己挂一个自定义插件去写。</p>
+      </div>
+    </div>
+    <p>这一组把三层的分工照得最清楚：同一件事，在指标层是一个 rate 触发的 warning，在错误码层是一条编号加动作键，在节点层默认什么都看不见。下一节把三层各条判据并排放一次。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">CHEATSHEET</p>
+    <h2>速查：先看哪一层，以及这条信号够不够格把卡摘掉</h2>
+    <p class="lead">下表三层各一行，判据基本是各层自己的分界词——只有 replay 那条是官方写死的数字门限；最下面一行是上一节的链路。痕迹在浅处最便宜、在深处最像判决，这张表就是把每层那半句判决的原文并排放一次。右列里「够格」那半句，才是能往摘的方向走的。</p>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th>层</th><th>看到什么</th><th>只该看还是够格摘</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>指标层</td><td>某个字段的样本，走向难看</td><td>warning：只看，不阻止当前工作；failure：够格，通常意味着终止作业并做健康分析</td></tr>
+        <tr><td>错误码层</td><td>一行带编号、带设备 ID 的事件</td><td>Investigatory：只看；In-Operation：先按动作走；动作落到 <code>RESET_GPU</code> 或 <code>CONTACT_SUPPORT</code> 才到摘</td></tr>
+        <tr><td>节点层</td><td>一条 Event，或者一个 condition</td><td>Event：只看；NodeCondition 且 Ready 的 Unknown 或 False 挺过 grace period、taint 已打上：够格</td></tr>
+        <tr><td>PCIe 链路错误</td><td>replay 率，或者掉总线</td><td>一分钟多于 8 次 replay：只看，原文示例里这条报的是 Warning；掉总线（Xid 79 的示例、返回码 15、<code>DCGM_FR_FALLEN_OFF_BUS</code>）：够格</td></tr>
+      </tbody>
+    </table>
+    <p>表只看得出该不该动手；动手之后是复位还是换卡、节点要不要 cordon 和 drain，归另一页。这里的边界停在「这条信号够格」，再往前一步就不在这三层的读数里。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-12-01 取用：Kubernetes 文档取 v1.37；NVIDIA 的 Xid 两页取 Last updated 2026-11-20，DCGM 健康页取 Last updated 2026-11-12。</li>
+        <li><code>nvidia-smi</code> 文档、DCGM 的其余两页（Fields and Watches、exporter 命令行参考）、节点问题检测器的 README 与配置文件，官方都没有版本标记，只按取用日期写。</li>
+        <li><a href="https://docs.nvidia.com/deploy/xid-errors/working-with-xid-errors.html">《Working with Xid Errors》</a>：Xid 消息先落在内核日志缓冲区、再按发行版进 journal 与 messages 或 syslog；找全的办法是按 <code>NVRM: Xid</code> grep；第一条之前那行才有 GUID 与设备 ID，每行都带设备功能号；<code>nvidia-bug-report.sh</code> 收内核日志与驱动日志。</li>
+        <li><a href="https://docs.nvidia.com/deploy/xid-errors/analyzing-xid-catalog.html">《Analyzing Xid Errors with the Xid Catalog》</a>：Xid 79 的示例消息是 GPU 掉总线；两个严重度要分栏看；In-Operation 与 Investigatory 两个动作列与三个动作键的定义；同时多条时按优先级取第一条满足条件的规则。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/dcgm/latest/learn/modules/health-monitoring.html">《Health Monitoring》</a>：后台检查被动、可一直开着；Healthy 只表示没有已启用规则在保留数据里找到事故；warning 与 failure 的分界；<code>p</code> 是 PCIe watch；PCIe 系统下的 replay 率与 Xid 两条失败条件，以及掉总线那一条；<code>dcgmi health</code> 的设法与查法。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/dcgm/latest/learn/core-services/fields-and-watches.html">《Fields and Watches》</a>：字段清单是元数据目录而不是硬件探测；样本缓存在主机内存、会丢、host engine 退出即没了；间隔按操作者能多快响应来定。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/dcgm/latest/reference/command-line-reference/dcgm-exporter.html">《dcgm-exporter》</a>：指标在 <code>:9400</code> 的 <code>/metrics</code> 上；采哪些指标由一份三列 collector CSV 选；<code>-c</code> 设默认采集间隔，默认 30000 毫秒。</li>
+        <li><a href="https://docs.nvidia.com/deploy/nvidia-smi/index.html">《nvidia-smi》</a>：返回码 15 是掉总线或已访问不到；replay 计数与滚转两项，连续 4 次 replay 后滚转并重训链路；当前链路代数与宽度在不使用时会降下来，因此要跟 Max 一起看。</li>
+        <li><a href="https://raw.githubusercontent.com/kubernetes/node-problem-detector/master/README.md">《node-problem-detector》</a>：这类问题对上游不可见、节点继续被排 Pod；NodeCondition 与 Event 按永久与否分流；exporter 照同一分法上报；problem daemon 是什么。</li>
+        <li><a href="https://raw.githubusercontent.com/kubernetes/node-problem-detector/master/docs/custom_plugin_monitor.md">《Custom Plugin Monitor》</a>：<code>invoke_interval</code> 是调用插件的间隔，全局示例 30s、单条规则示例 7s，间隔不同的规则各跑各的调度。</li>
+        <li><a href="https://raw.githubusercontent.com/kubernetes/node-problem-detector/master/config/kernel-monitor.json">《kernel-monitor.json》</a>：内置规则里的硬件错误类规则（共三条）都只按 <code>[Hardware Error]</code> 一行的 severity 匹配成临时与永久条件；整份文件没有匹配 NVRM 或 Xid 的规则。</li>
+        <li><a href="https://kubernetes.io/docs/reference/node/node-status/">《Node status》</a>：用 <code>kubectl describe node</code> 看节点状态与其中的 Conditions 一段；Ready 为 Unknown 的定义与 50 秒的 grace period；超过 grace period 打 unreachable 或 not-ready 的 taint。</li>
+        <li>三层这个分法是本站的编排。官方没有把指标、错误码、节点问题检测并列成一组，层内每一条才是原话。</li>
+        <li>「哪条够格摘、哪条只该看」这条总线是本站归纳。三层的分界词（warning 与 failure、In-Operation 与 Investigatory、Event 与 NodeCondition）都是原文，把它们并成一条判断线不是。</li>
+        <li>门限官方基本不给，只有 PCIe replay 一条写死了失败条件（一分钟多于 8 次）；其余门限属于监控系统自己的配置，这里不写。replay 那条虽然列在失败条件表里，原文的输出示例报的却是 Warning，正文按示例的等级记成只看。</li>
+        <li>把 PCIe 链路错误放在错误码层，是据「总线或 fabric 错误对应的 Xid」与 Xid 79 掉总线两处原文推出的层位，官方没写它属于哪一层。Xid 的编号各是什么意思，这里也不解释。</li>
+        <li>「默认规则里没有 Xid 规则」是对 master 分支那份配置文件的否定论断，会随上游增补而变，按取用日期读。</li>
+        <li>这一页零实测。数字都是官方写死的：8 次 replay 每分钟、滚转前的 4 次连续 replay、默认采集间隔 30000 毫秒；另有官方给的默认值与示例值——grace period 默认 50 秒、插件间隔示例 7 秒与 30 秒，以及有的 watch 要攒约 60 秒样本才谈得上有意义。</li>
+        <li>摘掉与恢复的动作（复位、换卡、cordon、drain）归另一页。这一页停在「这条信号够格」。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
+</main>
+</body>
+</html>
