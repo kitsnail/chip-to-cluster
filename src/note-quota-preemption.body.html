@@ -1,0 +1,304 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念 · 选型</p>
+    <h1>配额、借用与抢占：份额是一笔账，记账的地方在队列这一层</h1>
+    <p class="sub">读完这一页，你能说清四件事：多个团队共用的集群里，份额被写进哪个对象；空闲时别的队列能不能借；紧张起来谁先让路；让路之后被抢占的任务留下什么。这四件事的对象各不相同——Kubernetes 原生只把份额写到命名空间这一层，Kueue 与 Volcano 这两个项目则各自有一套队列对象——但它们回答的是同一组问题。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>份额先写成队列对象，空闲可互借，紧张时按优先级平账，代价落在被抢占的任务身上。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认四个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次，这里只给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">cohort</span>队列群</h3>
+        <p>Kueue 里一组 ClusterQueue 构成、约定互相借用空闲配额的圈子；借用只发生在同一个 cohort 之内。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">nominalQuota</span>名义额度</h3>
+        <p>Kueue 的 ClusterQueue 在某一时刻可用的资源量，相当于这个队列自己的账底。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">share value</span>份额值</h3>
+        <p>Kueue 启用公平份额后给每个 ClusterQueue 的一个数值，概括它相对同 cohort 其他队列的借用用量；准入偏向它最低的，抢占偏向它最高的。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">guarantee</span>保底额度</h3>
+        <p>Volcano 队列里保留给本队列 PodGroup 的资源，其他队列不能使用这部分保底资源。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>调度器只为单个 Pod 找节点，替一群人的份额记账得另找地方</h2>
+    <p class="lead">设想一个集群上若干团队共用一个资源池，每个团队都有自己的作业要跑（示例假设）。默认的调度器接到的是一个 Pod，它只为这一个 Pod 找节点，并且只认每个 Pod 自带的优先级——它不认识「这个团队这一轮最多能用多少」这种说法，所以没有人替一群人的份额记账。份额这件事，得先被写成能记账的对象，后面的借与抢才有地方落脚。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 430" role="img" aria-label="一份份额被拆成四个问题，四个问题都落在三家的对象底座上：Kubernetes 原生是命名空间与 ResourceQuota，Kueue 是 ClusterQueue、LocalQueue 与 cohort，Volcano 是 Queue 的三级资源；四个问题不是落在调度器的单 Pod 逻辑里" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="qp1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+
+<rect x="400" y="18" width="200" height="38" rx="9" fill="#4f46e5"/>
+<text x="500" y="42" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">一份份额</text>
+<line x1="500" y1="56" x2="500" y2="76" stroke="#475569" stroke-width="1.6"/>
+<line x1="140" y1="76" x2="860" y2="76" stroke="#475569" stroke-width="1.6"/>
+<line x1="140" y1="76" x2="140" y2="90" stroke="#475569" stroke-width="1.6"/>
+<line x1="380" y1="76" x2="380" y2="90" stroke="#475569" stroke-width="1.6"/>
+<line x1="620" y1="76" x2="620" y2="90" stroke="#475569" stroke-width="1.6"/>
+<line x1="860" y1="76" x2="860" y2="90" stroke="#475569" stroke-width="1.6"/>
+
+<rect x="30" y="90" width="220" height="44" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="140" y="117" font-size="13" fill="#312e81" text-anchor="middle">写在哪个对象</text>
+<rect x="270" y="90" width="220" height="44" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="380" y="117" font-size="13" fill="#312e81" text-anchor="middle">空闲能不能借</text>
+<rect x="510" y="90" width="220" height="44" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="620" y="117" font-size="13" fill="#312e81" text-anchor="middle">紧张时谁先走</text>
+<rect x="750" y="90" width="220" height="44" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="860" y="117" font-size="13" fill="#312e81" text-anchor="middle">被抢之后留下什么</text>
+
+<line x1="140" y1="134" x2="140" y2="170" stroke="#cbd5e1" stroke-width="1.6"/>
+<line x1="380" y1="134" x2="380" y2="170" stroke="#cbd5e1" stroke-width="1.6"/>
+<line x1="620" y1="134" x2="620" y2="170" stroke="#cbd5e1" stroke-width="1.6"/>
+<line x1="860" y1="134" x2="860" y2="170" stroke="#cbd5e1" stroke-width="1.6"/>
+<line x1="140" y1="170" x2="860" y2="170" stroke="#cbd5e1" stroke-width="1.6"/>
+
+<line x1="180" y1="170" x2="180" y2="228" stroke="#475569" stroke-width="1.6" marker-end="url(#qp1)"/>
+<line x1="500" y1="170" x2="500" y2="228" stroke="#475569" stroke-width="1.6" marker-end="url(#qp1)"/>
+<line x1="820" y1="170" x2="820" y2="228" stroke="#475569" stroke-width="1.6" marker-end="url(#qp1)"/>
+<text x="484" y="202" font-size="11.5" fill="#94a3b8" text-anchor="end">四个问题都作用在这些对象上</text>
+
+<rect x="30" y="230" width="300" height="176" rx="10" fill="#fbfcfe" stroke="#64748b" stroke-width="1.4"/>
+<text x="180" y="258" font-size="13" font-weight="700" fill="#334155" text-anchor="middle">Kubernetes 原生</text>
+<rect x="50" y="274" width="260" height="40" rx="8" fill="#fff" stroke="#94a3b8"/>
+<text x="180" y="299" font-size="12.5" fill="#475569" text-anchor="middle">命名空间</text>
+<rect x="50" y="324" width="260" height="40" rx="8" fill="#fff" stroke="#94a3b8"/>
+<text x="180" y="349" font-size="12.5" fill="#475569" text-anchor="middle">ResourceQuota</text>
+<text x="180" y="388" font-size="11.5" fill="#94a3b8" text-anchor="middle">只到命名空间这一层</text>
+
+<rect x="350" y="230" width="300" height="176" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.4"/>
+<text x="500" y="258" font-size="13" font-weight="700" fill="#0f766e" text-anchor="middle">Kueue</text>
+<rect x="370" y="274" width="260" height="34" rx="8" fill="#fff" stroke="#0d9488"/>
+<text x="500" y="295" font-size="12.5" fill="#0f766e" text-anchor="middle">ClusterQueue · LocalQueue</text>
+<rect x="370" y="316" width="260" height="34" rx="8" fill="#fff" stroke="#0d9488"/>
+<text x="500" y="337" font-size="12.5" fill="#0f766e" text-anchor="middle">cohort</text>
+<text x="500" y="388" font-size="11.5" fill="#0f766e" text-anchor="middle">各自项目的对象，不是 Kubernetes 概念</text>
+
+<rect x="670" y="230" width="300" height="176" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.4"/>
+<text x="820" y="258" font-size="13" font-weight="700" fill="#b45309" text-anchor="middle">Volcano</text>
+<rect x="690" y="274" width="260" height="34" rx="8" fill="#fff" stroke="#b45309"/>
+<text x="820" y="295" font-size="12.5" fill="#b45309" text-anchor="middle">Queue 的三级资源</text>
+<rect x="690" y="316" width="260" height="34" rx="8" fill="#fff" stroke="#b45309"/>
+<text x="820" y="337" font-size="12" fill="#b45309" text-anchor="middle">guarantee ≤ deserved ≤ capability</text>
+<text x="820" y="388" font-size="11.5" fill="#b45309" text-anchor="middle">各自项目的对象，不是 Kubernetes 概念</text>
+</svg></div>
+      <figcaption><b>读法：</b>从上往下读。顶端的「一份份额」先被拆成中间的四个问题，四条线汇到一条横线上，再从这条横线落到下面三列对象底座——四件事都压在三家的对象上，而不是压在调度器那条只为单个 Pod 找节点的逻辑里。三列是三家的对象底座，同一列里的方块同属一家：最左是 Kubernetes 原生只到命名空间这一层，中间与最右两个项目的对象名称各自独立，不是 Kubernetes 的一部分。</figcaption>
+    </figure>
+    <p>缺口就在这条竖线上：份额得先落到能记账的对象上，后面的借与抢才有地方落脚；而三家的对象底座并不相同，同一件事在三家的写法也不一样。图中四个问题就是本页往下逐格要讲的四件事，先从第一件讲起——份额具体写在哪个对象上。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">LEDGER</p>
+    <h2>份额先被写成能记账的对象：K8s 原生到命名空间，Kueue 到 ClusterQueue，Volcano 到 Queue 的三级资源</h2>
+    <p class="lead">上一节说份额得先落到能记账的对象上；这一节就来看账记在哪一家。份额是一笔账，而三家的账本对象不在同一层：K8s 原生写到命名空间，Kueue 写到 ClusterQueue，Volcano 写到 Queue。下表每行是同一个问题，横向比三家。</p>
+    <table class="tbl">
+      <thead><tr><th></th><th>K8s 原生</th><th>Kueue</th><th>Volcano</th></tr></thead>
+      <tbody>
+        <tr><td>份额写在哪个对象</td>
+          <td>命名空间：把集群资源在多个用户之间划分的地方，额度的载体是命名空间级的 ResourceQuota。</td>
+          <td>ClusterQueue：集群作用域、管一个资源池的对象；命名空间里的 LocalQueue 把作业接上去。</td>
+          <td>Queue：PodGroup 的集合，同时作为资源划分的依据。</td></tr>
+        <tr><td>作用域</td>
+          <td>命名空间级：一个命名空间配一个配额。</td>
+          <td>ClusterQueue 是集群作用域；LocalQueue 是命名空间作用域。</td>
+          <td>队列本身；可用 parent 配成层级，未指定时默认挂在 root 之下。</td></tr>
+        <tr><td>额度/量写在哪</td>
+          <td>ResourceQuota 上：限制该命名空间内资源的总消耗，命名空间里存在它时配额即生效。</td>
+          <td>ClusterQueue 的 nominalQuota 是某一时刻该队列可用的资源量；cohort 层也能写 nominalQuota，是叠加在各队列名义额度之上的额外资源，相当于它们之间的共享池。</td>
+          <td>Queue 的 guarantee、deserved、capability 三级资源，另加 weight。</td></tr>
+        <tr><td>作业怎么接上去</td>
+          <td>提交（创建或更新）资源时直接受命名空间配额约束；命名空间对 cpu、memory 启用配额时，提交 Pod 必须为这些资源指定 requests 或 limits。</td>
+          <td>用户把 job 提交到 LocalQueue，而不是直接提交到 ClusterQueue；Workload 用 .spec.queueName 指定入哪个 LocalQueue。</td>
+          <td>作业以 PodGroup 为单位进入队列，队列内部采用 FIFO。</td></tr>
+        <tr><td>越界会怎样</td>
+          <td>违反配额约束的创建或更新请求，被控制面以 403 拒绝，错误信息说明被违反的约束。</td>
+          <td>用量的上限由 ClusterQueue 定义，作业在准入这一关按它排队。</td>
+          <td>capability 是队列可用资源的上限，属硬约束。</td></tr>
+      </tbody>
+    </table>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">Volcano</span>三级资源：保底、期望、上限</h3>
+        <p>guarantee 是本队列 PodGroup 保留、其他队列不能用的资源；deserved 是期望量，按 (weight/total-weight) × total-resource 算，weight 是软约束；capability 是硬上限，未设时取 realCapability，即集群总资源减去其他队列 guarantee 之和。三者须满足 guarantee ≤ deserved ≤ capability。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">ResourceQuota</span>用 scope 收窄计量范围</h3>
+        <p>一个配额可带一组 scope，只有当资源与所列 scope 的交集匹配时，该配额才计量它。例如 PriorityClass scope 只匹配引用了指定优先级类的 Pod；BestEffort 匹配 best effort QoS 类的 Pod；NotTerminating 匹配 activeDeadlineSeconds 为 nil 的 Pod，Terminating 匹配 activeDeadlineSeconds ≥ 0 的 Pod。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">Kueue</span>cohort 是一层共享池</h3>
+        <p>cohort 层的 nominalQuota 是叠加在各 ClusterQueue 名义额度之上的额外资源，相当于这些队列之间的共享池；换句话说，一组队列不只各自一份额度，它们头上还挂着一层共用资源。</p>
+      </div>
+    </div>
+    <p>三家的账本对象不在同一层，写法也各成一格：K8s 原生把上限压在命名空间，Kueue 把额度写在集群作用域的 ClusterQueue，Volcano 把份额拆成 Queue 上的三级资源。下面讲的借与抢，全部作用在这些对象上——先看空闲时账本之间能不能借。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">BORROW</p>
+    <h2>空闲能不能借：Kueue 在 cohort 内互借并记下借入与出借上限，Volcano 允许多用但要能被回收，K8s 原生这一层没有这回事</h2>
+    <p class="lead">上一节把三家的账本对象摆好了；借贷是两个账本之间的事——得先有额度，才谈得上借。这一节看空闲时账本之间能不能借，三家各是什么形态。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">Kueue</span>借入与出借各有一个上限</h3>
+        <p>borrowingLimit 是本 ClusterQueue 允许从同一 cohort 内其他 ClusterQueue 未使用的 nominal quota 借用的最大额度；lendingLimit 是它在未用自己 nominal quota 时，允许同 cohort 内其他 ClusterQueue 借用的最大额度。两个上限都相对同 cohort 内其他队列未使用的名义额度而言。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">Kueue</span>借用按先到先服务排序</h3>
+        <p>同一 cohort 内的 ClusterQueue 以先到先服务的方式借用资源：谁的申请先到，谁先拿到这份空闲额度。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">Kueue</span>启用 Fair Sharing 后有 share value</h3>
+        <p>启用公平份额后，Kueue 为每个 ClusterQueue 赋予一个数值化的 share value，概括它相对同 cohort 其他 ClusterQueue 的借用资源用量；这个值受 ClusterQueue 的 .spec.fairSharing.weight 加权。准入时 Kueue 优先接纳 share value 最低的那个 ClusterQueue 的 Workload。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">Volcano</span>不记借据，靠可回收兜底</h3>
+        <p>deserved 是队列中所有 PodGroup 的期望资源量；一旦本队列已分配的资源超过配置的 deserved，超出部分就可被其他队列回收。所以它不记「借了多少」这笔账，而是允许多用、多用出来的部分随时能被回收。</p>
+      </div>
+    </div>
+    <div class="callout warn">
+      <p>K8s 原生这一层没有借用与回收这回事：ResourceQuota 只管一个命名空间内的资源总消耗，官方关于命名空间与 ResourceQuota 的两页里都没有出现借用、出借这类说法。命名空间之间没有「额度先借出去、之后再收回来」这回事。</p>
+    </div>
+    <p>所以空闲时只有 Kueue 与 Volcano 有借贷这回事，两家的形态还不同：一个把上限记在对象上、按先到先服务借，另一个不记借据、靠超出期望量的部分可被回收来兜底；K8s 原生只到命名空间内的总量。借多了，或者账不够用的时候，就要有人让路——交给下一格。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PREEMPT</p>
+    <h2>紧张时谁先走：三家都在挑受害者，区别在让路的单位是单个 Pod、一整块 Workload，还是队列之间的一次回收</h2>
+    <p class="lead">上一格说借来的额度可能还不上、或者账本本身就不够用。真要不够了，就得有人先走。这一节看三家的让路单位、触发条件与挑受害者的方式。</p>
+    <table class="tbl">
+      <thead><tr><th></th><th>K8s 原生</th><th>Kueue</th><th>Volcano</th></tr></thead>
+      <tbody>
+        <tr><td>让路的单位</td>
+          <td>单个 Pod：按 Pod 优先级抢占。</td>
+          <td>已准入（admitted）的 Workload，整体驱逐。</td>
+          <td>队列之间一次 reclaim，或队列内、作业内的一次 preempt。</td></tr>
+        <tr><td>什么时候触发</td>
+          <td>找不到满足该 Pod 全部指定要求的节点时，为其触发抢占。</td>
+          <td>只有两类：被抢者与抢占者同属一个 ClusterQueue 且优先级更低；或同属一个 cohort 且被抢者所在 ClusterQueue 对至少一项双方都需要的资源用量高于 nominal quota。</td>
+          <td>reclaim 在队列资源紧张时触发；preempt 用来处理高优先级调度问题。</td></tr>
+        <tr><td>挑谁当受害者</td>
+          <td>找一个节点，移走其上优先级更低的一个或几个 Pod，好让这个 Pod 排得进去；有多个候选节点时倾向挑 Pod 优先级最低的那个（这些 Pod 的 PDB 一旦被抢就会被破坏时，可能改选优先级更高的节点）。</td>
+          <td>候选来自两类：同 ClusterQueue 内满足其 withinClusterQueue 策略的；cohort 中其他正在借用资源、且满足 reclaimWithinCohort 与 borrowWithinCohort 策略的。启用公平份额时，优先抢占 share value 最高的那个 ClusterQueue 的 Workload。</td>
+          <td>reclaim 优先回收超过队列 deserved 值的资源，挑受害者时考虑队列与作业的优先级。</td></tr>
+        <tr><td>能调什么（力度/开关）</td>
+          <td>优先级取自 PriorityClass，取值范围从 -2147483648 到 1000000000（含）。</td>
+          <td>withinClusterQueue、reclaimWithinCohort、borrowWithinCohort 三个策略字段限制候选与力度。</td>
+          <td>reclaim 执行时检查多项条件：目标队列是否可回收、任务是否可被回收（Preemptable）、回收后能否满足作业的运行要求。</td></tr>
+      </tbody>
+    </table>
+    <p>Kueue 那三个策略字段各自取值如下，默认值都是不抢。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th>字段</th><th>取值</th></tr></thead>
+      <tbody>
+        <tr><td>withinClusterQueue</td><td>Never（默认）：不抢占本 ClusterQueue 内的 Workload；LowerPriority：只抢占优先级更低的；LowerOrNewerEqualPriority：抢占优先级更低的，或优先级相同但更晚的。</td></tr>
+        <tr><td>reclaimWithinCohort</td><td>Never（默认）：不抢占 cohort 内的 Workload；LowerPriority：在「待准入 Workload 能装进其 ClusterQueue 的 nominal quota」的前提下，只抢占 cohort 内优先级更低的（改用公平份额时只抢优先级更低、且满足公平份额抢占策略的）；Any：同样以前述前提，不区分优先级抢占 cohort 内任意 Workload（改用公平份额时抢占满足公平份额抢占策略的）。</td></tr>
+        <tr><td>borrowWithinCohort</td><td>Never（默认）：需要借用时不抢占 cohort 内的 Workload；LowerPriority：需要借用时只抢占优先级更低的，且仅在 reclaimWithinCohort 已启用（非 Never）时受支持。</td></tr>
+      </tbody>
+    </table>
+    <p>三家的触发条件与挑受害者的方式都不一样，可一旦有人被挑中，接下来那段过程是三家都得付的一笔账——交给下一格。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">COST</p>
+    <h2>被抢之后留下什么：受害者按自己请求的优雅终止期退出、全部离开后抢占者才放行，这一段只有 K8s 原生写到，另外两家文档停在被驱逐这一步</h2>
+    <p class="lead">上一格说有人被挑中；这一节看被挑中之后那笔账怎么付——被抢的一方在退出之前会经历什么。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">优雅终止期</span>按自己请求的时间退出</h3>
+        <p>被抢占的 Pod 会拿到自己请求的优雅终止期（默认 30 秒）；如果它在这个时间内没有终止，就会被强制终止。这个默认值是文档规定的取值。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">放行时机</span>全部离开后才轮到抢占者</h3>
+        <p>要等所有受害者都离开之后，抢占者这个 Pod 才能被调度上去——被抢的人和等着上位的人是串起来的，不是并行的。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">PDB</span>只是尽力而为</h3>
+        <p>抢占时支持 PodDisruptionBudget，但遵守它只是尽力而为：调度器会试着找那种 PDB 不会被破坏的受害者，可如果找不到，抢占照样发生，低优先级的 Pod 会在它自己的 PDB 被破坏的情况下被移除。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">留痕</span>DisruptionTarget 条件</h3>
+        <p>被抢占的 Pod 会被加上一个 DisruptionTarget 条件，表示该 Pod 即将因中断被删除；这个条件的 reason 字段取值之一为 PreemptionByScheduler，即它因让位于优先级更高的新 Pod 而将被调度器抢占。</p>
+      </div>
+    </div>
+    <p>这段过程只有 K8s 原生写明；Kueue 与 Volcano 的原文停在被驱逐、被回收这一步，之后任务怎样回到队列、怎么重新排队都没写。所以在这里收口：被抢的账最终是落在任务自己身上。三家的机制已经讲完，下一节把它们收成一张怎么挑的表。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2>怎么挑：先看是跟谁在分资源，再看被抢的作业能不能承受整块重来</h2>
+    <p class="lead">下表是按前文机制推出的倾向，不是定论；每一行的「因为」都回指前面的段。</p>
+    <table class="tbl">
+      <thead><tr><th>你的情况</th><th>倾向</th><th>因为</th></tr></thead>
+      <tbody>
+        <tr><td>只要命名空间级的额度上限</td><td>K8s 原生 ResourceQuota，超限请求以 403 被拒</td><td>原生这一层没有借用与回收</td></tr>
+        <tr><td>团队之间想互相借用空闲额度</td><td>Kueue：把队列放进同一个 cohort</td><td>借用只发生在同 cohort 的 ClusterQueue 之间，借入与出借各有上限字段</td></tr>
+        <tr><td>想让空闲额度不只按先到先得分</td><td>Kueue 启用公平份额</td><td>借用在 cohort 内是按先到先服务排的，公平份额另给每个队列一个按权重加权的 share value，准入先照顾 share value 最低的</td></tr>
+        <tr><td>想给一个队列保底、又允许它多用</td><td>Volcano Queue 的三级资源</td><td>guarantee 是其他队列不能动的保底，超出 deserved 的部分会被别的队列回收，capability 是硬上限</td></tr>
+        <tr><td>不想让整块作业被赶走</td><td>用 K8s 原生的按 Pod 抢占</td><td>Kueue 让路的单位是已准入的 Workload，一抢就是一整块</td></tr>
+        <tr><td>在跑的关键服务怕被打断</td><td>别只靠 PDB</td><td>遵守 PDB 只是尽力而为，找不到不被破坏的受害者时抢占照样发生</td></tr>
+        <tr><td>不想让某个队列去抢别人</td><td>保持 Kueue 三个抢占策略字段的默认值</td><td>三者默认都是 Never，要显式打开才会抢</td></tr>
+        <tr><td>想追查某个 Pod 为什么被赶走</td><td>看 DisruptionTarget 条件</td><td>被抢占的 Pod 会被加上这个条件，reason 可为 PreemptionByScheduler</td></tr>
+      </tbody>
+    </table>
+    <p>这三家并不是互斥的替代品：K8s 原生的 ResourceQuota 是 Kubernetes 自带的命名空间级额度，Kueue 与 Volcano 则是各自项目提供的队列对象。要不要跨队列借用与回收，基本就决定了在原生之上还要不要再搭一层。</p>
+    <p>动手前最该问自己两三件事：谁跟谁在分这份资源；愿不愿意让额度跨队列借出去、再收回来；被抢的作业能不能承受整块重来。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-11-30 取用：Kubernetes 文档取 v1.37（文档站版本选择器标出的当前版本）；Kueue 文档取 main 版面（无版本标记）；Volcano 文档取 v1.16.0 版面。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/">《Namespaces》</a>：支撑命名空间是经由资源配额把集群资源在多个用户之间划分的说法，即份额的账本落在命名空间这一层。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/policy/resource-quotas/">《Resource Quotas》</a>：支撑 ResourceQuota 限制单个命名空间内资源的总消耗、命名空间里存在它时即生效、违反约束的请求以 403 被拒、命名空间对 cpu 与 memory 启用配额时提交 Pod 必须指定 requests 或 limits，以及配额只计量与所列 scope 交集匹配的资源、PriorityClass 与 BestEffort 与 NotTerminating 与 Terminating 四种 scope 各自的匹配条件。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/">《Pod Priority and Preemption》</a>：支撑 PriorityClass 是优先级类名到整数优先级的映射及其取值范围、找不到满足该 Pod 全部要求的节点时触发抢占、抢占找一个节点并移走其上优先级更低的一个或几个 Pod、多个候选节点时倾向挑 Pod 优先级最低的节点而 PDB 会被破坏时可能改选、被抢占的 Pod 拿到自己请求的优雅终止期（默认 30 秒）与期内未终止即被强制终止、所有受害者离开后抢占者才能被调度、遵守 PDB 只是尽力而为。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/workloads/pods/disruptions/">《Disruptions》</a>：支撑被抢占的 Pod 会被加上 DisruptionTarget 条件、该条件的 reason 取值之一为 PreemptionByScheduler。</li>
+        <li><a href="https://kueue.sigs.k8s.io/docs/concepts/cluster_queue/">《Cluster Queue》</a>：支撑 ClusterQueue 是集群作用域、管一个资源池并定义用量上限的对象，nominalQuota 是某资源在某一时刻可供该队列使用的量，borrowingLimit 与 lendingLimit 是借入与出借的最大额度，同一 cohort 的 ClusterQueue 可互相借用未使用的配额，以及 withinClusterQueue、reclaimWithinCohort、borrowWithinCohort 三个抢占策略字段的取值与默认值。</li>
+        <li><a href="https://kueue.sigs.k8s.io/docs/concepts/cohort/">《Cohort》</a>：支撑 cohort 层的 nominalQuota 是叠加在各 ClusterQueue 名义额度之上的额外资源、相当于这些队列之间的共享池。</li>
+        <li><a href="https://kueue.sigs.k8s.io/docs/concepts/local_queue/">《Local Queue》</a>：支撑 LocalQueue 是命名空间作用域、把同一命名空间的 Workload 归组并指向一个 ClusterQueue，用户把 job 提交到 LocalQueue 而不是直接提交到 ClusterQueue。</li>
+        <li><a href="https://kueue.sigs.k8s.io/docs/concepts/workload/">《Workload》</a>：支撑 Workload 用 .spec.queueName 指定入队到哪个 LocalQueue，以及 Workload 的优先级影响 ClusterQueue 的准入顺序。</li>
+        <li><a href="https://kueue.sigs.k8s.io/docs/concepts/preemption/">《Preemption》</a>：支撑 Kueue 的抢占是驱逐已准入的 Workload、可抢占的两类条件、抢占候选来自哪两类 Workload、cohort 内的借用按先到先服务、以及公平份额下 share value 概括借用用量与受 fairSharing.weight 加权、准入先接纳 share value 最低的而抢占先驱逐 share value 最高的。</li>
+        <li><a href="https://volcano.sh/docs/v1.16.0/Concepts/Queue">《Queue》</a>：支撑 Volcano 的 Queue 是 PodGroup 的集合、采用 FIFO 并作为资源划分的依据，guarantee 是其他队列不能用的保底资源，deserved 是期望量且超出部分可被其他队列回收，weight 决定 deserved 的算法与软约束性质，capability 是硬上限且未设置时取 realCapability，parent 用于配置层级队列。</li>
+        <li><a href="https://volcano.sh/docs/v1.16.0/KeyFeatures/QueueResourceManagement">《Queue Resource Management》</a>：支撑三级资源须遵循 guarantee ≤ deserved ≤ capability，以及 reclaim 支持队列间资源回收、在队列资源紧张时触发、优先回收超过 deserved 的部分并在挑选受害者时考虑队列与作业优先级。</li>
+        <li><a href="https://volcano.sh/docs/v1.16.0/Scheduler/Actions">《Actions》</a>：支撑 preempt 用于同一队列内作业之间或同一作业内任务之间的抢占，以及 Reclaim 执行时要检查目标队列是否可回收、任务是否可被回收、回收后能否满足作业运行要求。</li>
+        <li>「份额、借用、让路、代价」四问的划分与顺序是本站的编排：三家的官方文档没有把这四件事并列成一条链，也没有说一份配额必然经历这四个阶段。</li>
+        <li>Kueue 与 Volcano 是各自项目的做法，Kubernetes 官方文档不把它们写进 Kubernetes 本身；文中它们的对象名与字段名都出自各自项目的文档。</li>
+        <li>K8s 原生这一层没有借用与回收：对命名空间与 Resource Quotas 两份官方原文检索 borrow、lend 均无命中，reclaim 与 queue 的命中都落在文档导航里。ResourceQuota 不是队列，也不做队列之间的借用或回收。</li>
+        <li>Kueue 与 Volcano 的官方原文没有写被抢占之后的去向：Kueue 抢占页检索 requeue、re-admit 均无命中；Volcano 的相关页面里 victim 只在 reclaim 一处出现，Scheduler 的 Preempt 段没有涉及如何挑受害者与被抢占 PodGroup 的后续状态。被抢占之后任务怎么回到队列、怎么重新排队，这里没有答案。</li>
+        <li>Volcano 的 Queue Resource Management 页把 deserved 拼作 deserverd（原文拼写），正文按 deserved 写；Volcano 的 Preempt、Reclaim 等页取不到（404），抢占与回收的正文取自 Scheduler 的 Actions 页，链接也指向这一页。</li>
+        <li>另有几份官方页面虽有说法重合，这里不引：Kubernetes 的配额任务页与《Workload-aware Preemption》、Kueue 的 Fair Sharing 索引页、Volcano 的 Hierarchical Queue 页。</li>
+        <li>文中出现的具体数字都是官方文档规定的取值（PriorityClass 的取值范围、被抢占 Pod 的默认优雅终止期 30 秒、deserved 按 weight 比例计算），不是实测；全页没有任何性能数字。节点形态一律用参数，不拿任何机型规格当前提。</li>
+        <li>边界：成组与队列的组织（Kueue 的 all-or-nothing、Volcano 的 PodGroup minMember、Kubernetes 的 Gang Scheduling）属于成组那一层；被抢占之后的 checkpoint 恢复流程留给别处；设备分配不在其中；抢占的代价只写官方说法，不写估计。</li>
+      </ul>
+    </footer>
+  </div>
+</section>

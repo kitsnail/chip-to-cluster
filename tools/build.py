@@ -90,6 +90,8 @@ PAGES = {
                         '三条共享路线各把共享点放在栈的哪一层、各买到什么隔离，以及这些份数在 Kubernetes 里怎么被数成整数'),
     'note-topology-alignment': Page('CPU、内存与设备落在同一个 NUMA 节点：kubelet 在放行那一刻做对齐', 'leaf', '02-accelerator', 'topo',
                         '三方上报的 NUMA 提示怎么被策略运算收成一个、策略在哪一层拒绝 Pod、对齐之后还剩哪些问题解决不了'),
+    'note-quota-preemption': Page('配额、借用与抢占：份额是一笔账，记账的地方在队列这一层', 'leaf', '03-scheduling', 'quota',
+                        '份额先写成队列对象，空闲可互借，紧张时按优先级平账，代价落在被抢占的任务身上。'),
     'note-tenant-isolation': Page('多个团队共用一个集群：隔离的边界画在哪一层，机制就只到那一层', 'leaf', '03-scheduling', 'tenant',
                         '控制面与数据面各画了哪几条隔离边界、每条挡住什么又挡不住什么，以及训练的高速网络走的附加网卡为什么不在任何一条边界之内'),
     'note-gang-queue': Page('要让一组 Pod 一起上线，三家把「一起」扣在了三个不同的地方：调度绑定、准入决策、对象字段', 'leaf', '03-scheduling', 'gang',
