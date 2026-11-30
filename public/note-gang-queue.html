@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>要让一组 Pod 一起上线，三家把「一起」扣在了三个不同的地方：调度绑定、准入决策、对象字段</title>
+<meta name="description" content="一组 Pod 凑不齐时为什么整组都不能起，K8s 原生、Kueue 与 Volcano 各用什么对象与最小数把这组扣在一起、判定落在哪一步">
+<meta property="og:title" content="要让一组 Pod 一起上线，三家把「一起」扣在了三个不同的地方：调度绑定、准入决策、对象字段">
+<meta property="og:description" content="一组 Pod 凑不齐时为什么整组都不能起，K8s 原生、Kueue 与 Volcano 各用什么对象与最小数把这组扣在一起、判定落在哪一步">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chip-to-cluster.kitsnail87.workers.dev/note-gang-queue">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='5'%20fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   ai-cluster-network · 共享样式（派生自 pod-network-survey/src/shared/survey.css）
+   已删除：导航条、学习进度、简版/详版开关、证据 chip、课时/分组卡。
+   保留：设计令牌、hero、sec、card、tbl、figure/figbox、callout、footer。
+   新增：页顶返回入口 .topbar；决策页 .dec-*；手册页 .rb-*；排障页 .ts-*。
+   ============================================================ */
+:root{
+  --ink:#0f172a; --body:#334155; --muted:#56647a; --faint:#5d6c81;
+  /* muted / faint 用于小字，须在 #f6f8fb、#fff 上 ≥4.5:1（WCAG AA）；曾为 #64748b / #94a3b8，分别 4.47 与 2.41 */
+  --line:#e2e8f0; --bg:#f6f8fb; --card:#ffffff;
+  --indigo:#4f46e5; --indigo-bg:#eef2ff; --indigo-line:#c7d2fe;
+  --teal:#0d9488; --teal-bg:#f0fdfa; --teal-line:#99f6e4;
+  --amber:#b45309; --amber-bg:#fffbeb; --amber-line:#fcd34d;
+  --rose:#be123c; --rose-bg:#fff1f2; --rose-line:#fecdd3;
+  --slate:#475569; --slate-bg:#f1f5f9; --slate-line:#cbd5e1;
+  --mono:'SF Mono',ui-monospace,Menlo,Consolas,'Liberation Mono',monospace;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--body);
+  font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif;
+  font-size:15px; line-height:1.75;
+}
+.wrap{max-width:1080px; margin:0 auto; padding:0 20px}
+
+/* ---------- 页顶返回入口：纯链接，不做导航条 ---------- */
+.topbar{background:var(--bg); border-bottom:1px solid var(--line)}
+.topbar .wrap{padding-top:9px; padding-bottom:9px}
+.backlink{display:inline-block; font-size:13px; color:var(--muted); text-decoration:none; padding:2px 10px 2px 8px; border:1px solid var(--line); border-radius:999px; background:#fff}
+.backlink::before{content:"←"; margin-right:6px}
+.backlink:hover{color:var(--indigo); border-color:var(--indigo-line)}
+
+/* ---------- 顶部 ---------- */
+.hero{background:linear-gradient(160deg,#1e1b4b 0%,#312e81 58%,#0f766e 100%); color:#e2e8f0; padding:42px 0 34px}
+.kicker{font-size:12.5px; letter-spacing:.16em; color:#a5b4fc; margin:0 0 10px}
+.hero h1{font-size:29px; line-height:1.35; margin:0 0 10px; color:#fff; font-weight:700}
+.hero .sub{margin:0 0 22px; color:#c7d2fe; font-size:14.5px; max-width:78ch}
+.verdict{background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.22); border-radius:12px; padding:14px 18px}
+.verdict p:last-child{margin-bottom:0}
+.verdict b{color:#fff}
+.verdict .tag{display:inline-block; font-size:12px; color:#0f172a; background:#5eead4; border-radius:999px; padding:1px 10px; margin-right:10px; font-weight:700}
+.stats{display:flex; gap:30px; flex-wrap:wrap; margin-top:22px}
+.stat .v{color:#fff; font-size:20px; font-weight:700; line-height:1.3}
+.stat .k{color:#a5b4fc; font-size:12.5px}
+.hero .readpath{margin:20px 0 0; font-size:13.5px; color:#c7d2fe; max-width:80ch}
+.hero .readpath b{color:#fff}
+.hero .readpath a{color:#5eead4}
+
+/* ---------- 版块 ---------- */
+.sec{padding:38px 0 6px}
+.sec > .wrap > .label, .sec > .label{font-size:12px; letter-spacing:.14em; color:var(--faint); margin:0 0 6px}
+.sec h2{font-size:22px; color:var(--ink); margin:0 0 8px; line-height:1.4}
+.sec .lead{margin:0 0 20px; color:var(--body); font-size:15px; max-width:80ch}
+.sec h3{font-size:16px; color:var(--ink); margin:26px 0 10px}
+.sec h4{font-size:14.5px; color:var(--ink); margin:20px 0 8px}
+p{margin:0 0 12px}
+a{color:var(--indigo)}
+strong{color:var(--ink)}
+code{font-family:var(--mono); font-size:.88em; background:#f1f5f9; border:1px solid var(--line); border-radius:4px; padding:1px 5px; color:#0f172a; overflow-wrap:break-word}
+pre{background:#0f172a; color:#e2e8f0; border-radius:10px; padding:14px 16px; overflow-x:auto; font-family:var(--mono); font-size:12.5px; line-height:1.7; margin:0 0 14px}
+pre code{background:none; border:0; padding:0; color:inherit; white-space:pre; overflow-wrap:normal}
+.cmt{color:#64748b}
+
+/* ---------- 通用卡片 / 标记 ---------- */
+.grid{display:grid; gap:14px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+@media (max-width:820px){.g3{grid-template-columns:1fr} .g2{grid-template-columns:1fr}}
+.card{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+.card h3,.card h4{margin:0 0 6px; font-size:15px; color:var(--ink)}
+.card p:last-child{margin-bottom:0}
+.card .n{display:inline-block; font-family:var(--mono); font-size:11.5px; color:var(--indigo); background:var(--indigo-bg); border-radius:4px; padding:0 6px; margin-right:8px}
+.card.teal{border-color:var(--teal-line); background:var(--teal-bg)}
+.card.warn{border-color:var(--amber-line); background:var(--amber-bg)}
+.card.grey{background:#fbfcfe}
+.mark{font-size:11.5px; font-weight:700; border-radius:999px; padding:0 8px; white-space:nowrap; display:inline-block}
+.mark.ok{background:#ecfdf5; color:#047857; border:1px solid #a7f3d0}
+.mark.warnm{background:var(--amber-bg); color:var(--amber); border:1px solid var(--amber-line)}
+.mark.ask{background:#f1f5f9; color:#475569; border:1px solid var(--line)}
+.pill{display:inline-block; font-size:11.5px; border-radius:6px; padding:1px 8px; background:#f1f5f9; color:var(--muted); border:1px solid var(--line); white-space:nowrap}
+.pill.hi{background:var(--indigo-bg); color:var(--indigo); border-color:var(--indigo-line)}
+.pill.bad{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.pill.good{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+
+/* ---------- 提示块 ---------- */
+.callout{border-left:4px solid var(--indigo); background:var(--indigo-bg); border-radius:0 10px 10px 0; padding:14px 18px; margin:0 0 16px}
+.callout.warn{border-color:var(--amber); background:var(--amber-bg)}
+.callout.danger{border-color:var(--rose); background:var(--rose-bg)}
+.callout.teal{border-color:var(--teal); background:var(--teal-bg)}
+.callout .t{font-weight:700; color:var(--ink); margin:0 0 6px}
+.callout p:last-child{margin-bottom:0}
+.takeaway{display:flex; gap:12px; align-items:baseline; background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 10px 10px 0; padding:11px 16px; margin:0 0 18px; font-size:14.5px; color:var(--ink)}
+.takeaway b{color:var(--indigo); white-space:nowrap; font-size:13px; letter-spacing:.02em}
+
+/* ---------- 表格 ---------- */
+.tbl{width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:13.5px; margin:0 0 16px}
+.tbl th{background:#f1f5f9; color:var(--ink); text-align:left; font-weight:700; padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+.tbl td{padding:10px 12px; border-bottom:1px solid #eef2f7; vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:nth-child(even){background:#fcfdfe}
+.tbl code{white-space:nowrap}
+.tbl.nowrap-1 td:first-child{white-space:nowrap}
+.tbl .c{text-align:center}
+@media (max-width:820px){.tbl{display:block; overflow-x:auto}}
+
+/* ---------- 图：窄屏横向滑动，不压缩 ---------- */
+figure.fig{margin:0 0 20px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 16px 10px}
+figure.fig svg{display:block; width:100%; height:auto}
+figcaption{font-size:12.5px; color:var(--muted); margin-top:10px; padding-top:10px; border-top:1px dashed var(--line)}
+figcaption b{color:var(--ink)}
+.figbox{overflow-x:auto}
+.figbox svg{min-width:760px}
+
+/* ---------- 页脚：来源与口径 ---------- */
+footer{margin-top:46px; padding:20px 0 64px; border-top:1px solid var(--line); font-size:13px; color:var(--muted)}
+footer a{color:var(--muted)}
+footer h4{color:var(--ink); font-size:13.5px; margin:16px 0 6px}
+footer h4:first-child{margin-top:0}
+footer ul{margin:0 0 10px; padding-left:20px}
+footer li{margin:0 0 3px}
+footer code{font-size:12.5px}
+
+/* ============================================================
+   页型样式 · 键值行（决策 / 手册 / 排障共用的版式）
+   一行 = 左侧小标签 .k + 右侧内容 .v；窄屏标签叠到内容上方
+   ============================================================ */
+.dec-status,.dec-gap,.dec-criteria,.dec-cost,.dec-evidence,.dec-revisit,
+.rb-precheck,.rb-step,.rb-rollback,.ts-symptom{
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+  padding:14px 18px; margin:0 0 16px;
+}
+.kv{display:flex; gap:14px; margin:0 0 9px; font-size:14px}
+.kv:last-child{margin-bottom:0}
+.kv > .k{flex:0 0 76px; font-size:12px; color:var(--faint); padding-top:3px}
+.kv > .v{flex:1; min-width:0; margin:0; color:var(--body)}
+.kv > .v > p:last-child,.kv > .v > ul:last-child,.kv > .v > ol:last-child{margin-bottom:0}
+.kv > .v > pre{margin-bottom:0}
+@media (max-width:640px){.kv{flex-direction:column; gap:2px} .kv > .k{flex:none}}
+
+/* ---------- 决策页（D1–D4）：状态 → 结论 → 缺口 → 判据 → 备选 → 代价 → 证据 → 重审 ---------- */
+.dec-status{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 16px; font-size:13.5px}
+.dec-status .st{max-width:100%; font-size:12px; font-weight:700; border-radius:999px; padding:1px 11px; border:1px solid var(--slate-line); background:var(--slate-bg); color:var(--slate)}
+.dec-status .st.is-decided{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+.dec-status .st.is-conditional{background:var(--amber-bg); color:var(--amber); border-color:var(--amber-line)}
+.dec-status .st.is-open{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.dec-status .meta{color:var(--muted)}
+.dec-verdict{background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 12px 12px 0; padding:14px 18px; margin:0 0 16px; font-size:15.5px; color:var(--ink); line-height:1.7}
+.dec-verdict b{color:var(--indigo)}
+.dec-verdict p:last-child{margin-bottom:0}
+.dec-gap{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.dec-gap .kv > .k{color:var(--amber); font-weight:700}
+.dec-criteria{border-left:4px solid var(--teal)}
+.dec-alt{margin:0 0 16px}                         /* 容器：内放 table.tbl */
+.dec-alt .tbl{margin-bottom:0}
+.dec-alt .tbl td.pick,.dec-alt .tbl th.pick{background:var(--teal-bg)}
+.dec-alt .tbl .fit{color:#047857; font-weight:700}
+.dec-alt .tbl .nofit{color:var(--rose); font-weight:700}
+.dec-cost{border-left:4px solid var(--rose); background:var(--rose-bg); border-color:var(--rose-line); border-left-color:var(--rose)}
+.dec-cost .kv > .k{color:var(--rose); font-weight:700}
+.dec-evidence{background:#fbfcfe; font-size:13.5px}
+.dec-revisit{border-left:4px solid var(--slate); background:#fbfcfe}
+.dec-revisit ul{margin:0; padding-left:20px}
+.dec-revisit li{margin:0 0 4px}
+
+/* ---------- 手册页：前置检查 → 步骤（做什么 / 期望输出 / 失败看哪）→ 回滚 ---------- */
+.rb-precheck{border-left:4px solid var(--indigo)}
+.rb-precheck ul{margin:0; padding-left:0; list-style:none}
+.rb-precheck li{position:relative; padding:2px 0 2px 24px; font-size:14px}
+.rb-precheck li::before{content:"☐"; position:absolute; left:2px; top:2px; color:var(--indigo)}
+.rb-steps{list-style:none; margin:0 0 16px; padding:0; counter-reset:rbstep}
+.rb-step{counter-increment:rbstep; padding:0; overflow:hidden}
+.rb-step > .rb-head{display:flex; align-items:baseline; gap:10px; padding:11px 18px; background:#fbfcfe; border-bottom:1px solid var(--line)}
+.rb-step > .rb-head::before{content:counter(rbstep); font-family:var(--mono); font-size:12.5px; font-weight:700; color:#fff; background:var(--indigo); border-radius:6px; padding:0 8px; flex:none}
+.rb-step > .rb-head h3{margin:0; font-size:15.5px; color:var(--ink)}
+.rb-step > .rb-body{padding:12px 18px 8px}
+.rb-do > .k{color:var(--indigo)}
+.rb-expect > .k{color:#047857}
+.rb-fail > .k{color:var(--rose)}
+.rb-rollback{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.rb-rollback h3,.rb-rollback h4{margin:0 0 8px; font-size:15px; color:var(--ink)}
+
+/* ---------- 排障页：症状索引表 → 逐个症状（现象 / 原因 / 检查命令 / 处置）---------- */
+.ts-index{margin:0 0 20px}                        /* 容器：内放 table.tbl，首列放指向 #症状 id 的页内锚点 */
+.ts-index .tbl{margin-bottom:0}
+.ts-index .tbl td:first-child{white-space:nowrap}
+.ts-symptom{scroll-margin-top:16px; border-left:4px solid var(--rose)}
+.ts-symptom > h3{margin:0 0 10px; font-size:16px; color:var(--ink)}
+.ts-phenom > .k{color:var(--rose)}
+.ts-cause > .k{color:var(--amber)}
+.ts-check > .k{color:var(--indigo)}
+.ts-fix > .k{color:#047857}
+
+@media print{.sec{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念 · 选型</p>
+    <h1>要让一组 Pod 一起上线，三家把「一起」扣在了三个不同的地方：调度绑定、准入决策、对象字段</h1>
+    <p class="sub">读完这一页，你能说清三件事：K8s 原生、Kueue 与 Volcano 各自把「全有或全无」这道判断放在流水线的哪一格；为什么 K8s 原生和 Kueue 各自的 Workload 不是同一个东西；以及这个差异会怎样改变你排查「作业卡住不上线」的入手点。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>gang 调度要解决的是一组 Pod 必须同时拿到节点、不许先上一半；三家都认这个目标，但把「一起」扣在了不同的一格——K8s 原生扣在调度绑定那一步，靠调度器在绑之前统一裁决；Kueue 扣在创建 Pod 之前的准入决策上，靠一个作业队列决定放不放行；Volcano 扣在描述这组 Pod 的对象字段上，靠自己的调度器读这个字段做事。判断放在哪一格，就决定了它管得住什么、管不住什么。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次，这里只给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">gang</span>成组调度</h3>
+        <p>一组 Pod 要么全部一起拿到节点，要么一个都不绑的调度方式；目的是不让作业先上一半，白占资源又跑不起来。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">PodGroup</span>Pod 组对象</h3>
+        <p>表示「作为单一单元一起调度的一组 Pod」这个概念的运行时对象；K8s 原生里有它，Volcano 里它是一个 CRD。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">Workload</span>作业对象</h3>
+        <p>K8s 原生和 Kueue 里名字撞车：K8s 原生里它是静态、长期的策略模板，只定义该给各组 Pod 施加什么调度策略，自己不追踪运行时状态；Kueue 里它是准入单元，记录一个作业请求多少资源、够不够开。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">minCount</span>最小 Pod 数</h3>
+        <p>K8s 原生 PodGroup 上的字段：这一组至少要有多少个 Pod，才值得按成组调度去处理。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">minMember</span>最小成员数</h3>
+        <p>Volcano PodGroup 上的对应字段：这一组至少要有多少个 Pod 或任务，调度器才认为它成形。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">podSets</span>一组同质 Pod</h3>
+        <p>Kueue 的 Workload 里，每一项 podSet 是一组同质 Pod：spec 描述这些 Pod 用什么样的 Pod 模板，count 是用同一模板的 Pod 数；一个作业的总用量就是各项加起来。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>缺口不在调度能力，而在没人替这组 Pod 把住门：凑不齐时，先起来的谁也不肯松手</h2>
+    <p class="lead">设想一个同步式分布式训练作业，由多个 worker 加一个 driver 组成（示例假设），必须全部同时运行才推得动。标准 Kubernetes 调度器按 Pod 逐个评估；当多个这样的作业并发提交时，这种顺序评估可能把集群带进死锁：先被调度的 Pod 已经绑上节点、占着资源空等其余的，两个这样的作业就可能各自握着对方所需资源的一部分，谁也凑不齐、谁也不肯松手。部分调度至多是浪费——可一旦两个作业同时在等，浪费就升级成了僵局。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 350" role="img" aria-label="左图：一组 Pod 里三个 worker 已绑定到节点、占着资源空等，箭头指向还没拿到节点的 driver；右图：作业 A 已占节点 1 与 2、箭头指向还等的节点 3，作业 B 已占节点 3、箭头指向还等的节点 1 与 2" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs>
+<marker id="gq1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#4f46e5"/></marker>
+<marker id="gq2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0d9488"/></marker>
+</defs>
+<text x="40" y="44" font-size="13" font-weight="700" fill="#334155">一组 Pod 只起来一半</text>
+<rect x="60" y="80" width="90" height="46" rx="8" fill="#4f46e5"/><text x="105" y="108" font-size="12" fill="#fff" text-anchor="middle">worker</text>
+<rect x="160" y="80" width="90" height="46" rx="8" fill="#4f46e5"/><text x="205" y="108" font-size="12" fill="#fff" text-anchor="middle">worker</text>
+<rect x="260" y="80" width="90" height="46" rx="8" fill="#4f46e5"/><text x="305" y="108" font-size="12" fill="#fff" text-anchor="middle">worker</text>
+<rect x="360" y="80" width="90" height="46" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="405" y="108" font-size="12" fill="#64748b" text-anchor="middle">driver</text>
+<line x1="205" y1="152" x2="398" y2="152" stroke="#4f46e5" stroke-width="1.6" marker-end="url(#gq1)"/>
+<text x="205" y="184" font-size="11.5" fill="#475569" text-anchor="middle">已绑定，占着资源空等</text>
+<text x="405" y="184" font-size="11.5" fill="#94a3b8" text-anchor="middle">还没拿到节点</text>
+<line x1="500" y1="60" x2="500" y2="300" stroke="#e2e8f0" stroke-dasharray="5 5"/>
+<text x="520" y="44" font-size="13" font-weight="700" fill="#334155">两个这样的作业</text>
+<text x="520" y="132" font-size="13" fill="#475569">作业 A</text>
+<rect x="600" y="112" width="200" height="34" rx="8" fill="#4f46e5"/><text x="700" y="134" font-size="12" fill="#fff" text-anchor="middle">已占：节点 1、节点 2</text>
+<line x1="808" y1="129" x2="868" y2="129" stroke="#4f46e5" stroke-width="1.6" marker-end="url(#gq1)"/>
+<rect x="874" y="112" width="106" height="34" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="927" y="134" font-size="12" fill="#64748b" text-anchor="middle">等节点 3</text>
+<text x="520" y="272" font-size="13" fill="#475569">作业 B</text>
+<rect x="600" y="252" width="200" height="34" rx="8" fill="#0d9488"/><text x="700" y="274" font-size="12" fill="#fff" text-anchor="middle">已占：节点 3</text>
+<line x1="808" y1="269" x2="868" y2="269" stroke="#0d9488" stroke-width="1.6" marker-end="url(#gq2)"/>
+<rect x="874" y="252" width="106" height="34" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-dasharray="5 4"/><text x="927" y="274" font-size="12" fill="#64748b" text-anchor="middle">等节点 1、2</text>
+<text x="520" y="322" font-size="11.5" fill="#94a3b8">节点 3 在 B 手里，节点 1、2 在 A 手里</text>
+</svg></div>
+      <figcaption><b>读法：</b>箭头都表示「等谁」。左图里，三个已绑定的 worker 一起等着还没拿到节点的 driver；右图里，作业 A 的箭头指向节点 3，可节点 3 正被作业 B 占着，作业 B 的箭头又指回节点 1 与 2，而它们正被作业 A 占着——两条等待各指向对方的存量，谁也到不了头。</figcaption>
+    </figure>
+    <p>所以缺口是：逐个 Pod 放行的那一刻，没有任何一处替整组 Pod 看全局，管不住「凑不齐时谁也不许先占」。这道判断该放在哪一步、由谁来做，三家各有一个答案，下一节逐个看。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ROADS</p>
+    <h2>同一个问题，三家把「一起」扣在了三处：K8s 原生扣在调度绑定的那一刻，Kueue 扣在准入那一刻，Volcano 扣在对象自己的字段上</h2>
+    <p class="lead">上一节收束时说，这道判断该放在哪一步、由谁来做，三家各有一个答案。把三家的答案并排摆开，枢纽只有一句话：各家把「一起」扣在了流水线的哪一格。下面这张表按同一个问题逐行对齐三家，先看清它们各自扣在哪，再看这个位置带来了什么代价。</p>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th></th><th>K8s 原生</th><th>Kueue</th><th>Volcano</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>这一组用什么表示</td>
+          <td>Workload（静态、长期的策略模板，只定义该施加什么策略、自己不追踪运行时状态）加 PodGroup（运行时对象，承载这一组实例的策略与调度状态；内置控制器里只有 Job 控制器会从 Workload 的 PodGroupTemplate 创建它，Pod 用不可变的 <code>spec.schedulingGroup</code> 指过去）</td>
+          <td>Workload（准入单元；每个 Job 自动建一个，自定义工作负载 API 也可以自己建一个来接入），组内结构写在 <code>podSets</code> 里</td>
+          <td>PodGroup（一个 CRD，表示强关联的一组 Pod；VolcanoJob 没指定时自动建一个同名的）</td>
+        </tr>
+        <tr>
+          <td>最小数写在哪</td>
+          <td>PodGroup 的 <code>minCount</code></td>
+          <td>不写最小数：默认看的是全部 podSets 的配额能不能一次性预留</td>
+          <td>PodGroup 的 <code>minMember</code></td>
+        </tr>
+        <tr>
+          <td>「全有或全无」在哪一步判定</td>
+          <td>调度绑定那一刻：调度器对整组做一次单一、原子的决策，GangScheduling 插件在每个 Pod 上按 <code>minCount</code> 判定</td>
+          <td>准入那一刻：默认要全部 podSets 的配额能一次预留才解除挂起，不会只准入一部分</td>
+          <td>调度器读 PodGroup 的 <code>minMember</code>，在调度这一步判定</td>
+        </tr>
+        <tr>
+          <td>凑不齐时发生什么</td>
+          <td>一个 Pod 都不绑定到节点</td>
+          <td>作业继续挂起、不被准入</td>
+          <td>该 PodGroup 里没有任何 Pod 或任务被调度</td>
+        </tr>
+        <tr>
+          <td>用起来的前置</td>
+          <td>自 v1.37 起为 Beta 且默认关闭，要用需为相关组件启用 GenericWorkload 特性门控</td>
+          <td>用默认口径即可（配额一次预留是默认行为）</td>
+          <td>队列必须处于 Open 状态；PodGroup 还可带优先级用于队列内排序</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>把这几行竖着读一遍，一道判断的落点就显出来了：K8s 原生把它扣在调度器绑定那一刻——对整组做一次单一、原子的决策，插件按 <code>minCount</code> 判定，扣的是「拿节点」这一格；Kueue 把它扣在 Pod 还没被创建的那一格——要全部 podSets 的配额能一次预留才放行，扣的是「准入」这一格；Volcano 把它扣在对象自己的字段上——最小数 <code>minMember</code> 和队列、优先级一起写在 PodGroup 里，由 Volcano 自己的调度器在调度时读它判定，扣的是「描述」这一格。扣在哪一格，就决定了它拦得住什么、又留了什么给别的层去管。下一节看这三处落点各自带来的代价。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">COST</p>
+    <h2>扣在哪一步，代价就落在哪一步：绑定那一刻要开特性门控，准入那一刻没有最小数，对象字段那一刻改不动已存在的组</h2>
+    <p class="lead">上一节看清了三处落点。这一节就把每处落点各自的代价摊开——门要不要开、旋钮有没有、改起来追不追得上。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>原生这一组得先多开一扇门</h3>
+        <p>Gang Scheduling、PodGroup、Workload API 这一组自 Kubernetes v1.37 起为 Beta 且默认关闭；要用得为相关组件启用 GenericWorkload 特性门控。顺带一个上限：单个 Workload 的 PodGroupTemplate 数量最多 8 个。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>模板和实例是分开的，改了模板追不上已存在的组</h3>
+        <p>控制器从 Workload 的 PodGroupTemplate 创建 PodGroup 时，把 schedulingPolicy 复制进 PodGroup 自己的 spec；之后对 Workload 的改动只影响新建的 PodGroup，动不了已经存在的。而 Pod 的 <code>spec.schedulingGroup</code> 不可变，一旦设好，就不能改挂到另一个 PodGroup。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>Kueue 没有「最小数」这个旋钮</h3>
+        <p>它默认看的是某个 Workload 全部 podSets 的配额能不能被一次性预留，预留不了就继续挂起。对已经部分调度出去的负载，它只有一个集群级、基于超时的兜底（waitForPodsReady）：准入后一直监视到全部 Pod 就绪。这条是启发式，并不阻止部分调度，只是保证部分调度的负载不会无限期占着资源。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>成组的代价，是凑不齐就一起等</h3>
+        <p>三家在凑不齐时结果都一样：整组不动——K8s 原生一个 Pod 都不绑定到节点；Kueue 的作业继续挂起、不被准入；Volcano 的 PodGroup 里没有任何 Pod 或任务被调度。换来的是已经起来的那些不会白占资源。</p>
+      </div>
+    </div>
+    <p>四张卡摊开来，代价都贴着上一节那三处落点：门、旋钮、字段，谁扣在哪一格，麻烦就跟到哪一格。哪种麻烦你更能接受，就决定了下一节该怎么挑。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2>三家把「一起」扣在三格，选谁就是选你更愿意在哪一格承担代价</h2>
+    <p class="lead">下表是按前文机制推出的倾向，不是定论；每一行的「因为」都回指前面那一格。</p>
+    <table class="tbl">
+      <thead>
+        <tr><th>你的情况</th><th>倾向</th><th>因为</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>集群是标准 Kubernetes，只是想让一组 Pod 别只起一半</td><td>考虑开启 K8s 原生这一组</td><td>它就在集群自带的调度器里：Workload 作策略模板、PodGroup 作运行时对象、GangScheduling 插件按 minCount 判定；但它自 v1.37 起是 Beta 且默认关闭，要用得为相关组件启用 GenericWorkload 特性门控</td></tr>
+        <tr><td>要让作业在 Pod 还没被创建的时候就被拦住</td><td>用 Kueue</td><td>它的判定在准入那一刻：默认要全部 podSets 的配额能一次预留才解除挂起；每个 Job 会自动建一个 Workload，自定义工作负载 API 也可以自己建一个来接入</td></tr>
+        <tr><td>集群里还有 Deployment、StatefulSet、Job 这类原生工作负载，想用同一套批调度管它们，还要一个能写最小数的组对象</td><td>用 Volcano</td><td>它通过统一调度直接调度这些原生工作负载，gang 插件在它的调度器插件链里，PodGroup 自己带 minMember（VolcanoJob 没指定时会自动建一个同名的）</td></tr>
+        <tr><td>一个模板想挂非常多的组件</td><td>先数一数</td><td>K8s 原生单个 Workload 的 PodGroupTemplate 数量上限是 8</td></tr>
+        <tr><td>担心「已经部分起来的那部分一直占着资源」</td><td>主要看 Kueue 的 waitForPodsReady</td><td>它是集群级、基于超时的兜底：准入后一直监视到全部 Pod 就绪；但它是启发式，并不阻止部分调度</td></tr>
+      </tbody>
+    </table>
+    <p>所以在动手之前，先问自己两三件事：你要的是把已有的原生工作负载纳入同一套批调度，还是只想让原生调度本身更聪明一点？「拦住」的位置，你更需要放在 Pod 创建之前，还是放在调度绑定那一刻？以及——你能接受为一组调度去开一个默认关闭的特性门控吗？</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-11-30 取用：Kubernetes 文档取 v1.37；Kueue 文档为滚动版面，官方没有版本标记，只记取用日期；Volcano 文档取 v1.16.0 版面。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/gang-scheduling/">《Gang Scheduling》</a>：支撑成组调度是全有或全无、不足 minCount 时一个 Pod 都不绑定、GangScheduling 插件改变 Pod 生命周期并对整组做单次原子决策，以及这一特性自 v1.37 起为 Beta 且默认关闭、需启用 GenericWorkload 特性门控。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/podgroup-scheduling/">《PodGroup Scheduling》</a>：支撑标准调度器按 Pod 逐个评估、并发提交的多个负载可能因此死锁。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/workloads/workload-api/">《Workload API》</a>：支撑 Workload 是静态、长期的策略模板且不追踪运行时状态，单个 Workload 的 PodGroupTemplate 上限为 8，只有 Job 控制器会从模板创建 PodGroup，创建时把 schedulingPolicy 复制进 PodGroup、之后改模板不影响已存在的组。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/workloads/podgroup-api/">《PodGroup API》</a>：支撑 PodGroup 是运行时对象、代表作为单一单元一起调度的一组 Pod，schedulingPolicy 取 basic 或 gang 且在创建那一刻从模板复制。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/workloads/pods/scheduling-group/">《Scheduling Group》</a>：支撑 Pod 的 schedulingGroup 字段不可变，以及 gang 策略下 Pod 进入全有或全无生命周期、未达最小数不绑定到节点。</li>
+        <li><a href="https://kueue.sigs.k8s.io/docs/concepts/all_or_nothing/">《All-or-Nothing Scheduling》</a>：支撑部分调度至多是浪费且两个作业可能互相握着对方所需资源而死锁、默认要全部 pod sets 的配额能一次预留才解除挂起、不会只准入一部分，以及 waitForPodsReady 是集群级超时机制、准入后监视到全部 Pod 就绪、官方说它只是启发式、并不阻止部分调度。</li>
+        <li><a href="https://kueue.sigs.k8s.io/docs/overview/">《Kueue Overview》</a>：支撑 Kueue 决定一个作业何时等待、何时被准入而开始。</li>
+        <li><a href="https://kueue.sigs.k8s.io/docs/concepts/workload/">《Workload》</a>：支撑 Workload 是准入单元、podSets 每项是一组同质 Pod 及其 spec 与 count、每个 Job 会自动建一个 Workload、自定义工作负载 API 可以自己建一个接入。</li>
+        <li><a href="https://volcano.sh/docs/v1.16.0/Concepts/PodGroup">《Volcano · PodGroup》</a>：支撑 PodGroup 是表示强关联一组 Pod 的 CRD、minMember 是其中的最小 Pod 或任务数且凑不齐时该组里没有任何 Pod 被调度、VolcanoJob 没指定时会建一个同名的 PodGroup、队列必须处于 Open 状态、优先级用于队列内排序。</li>
+        <li><a href="https://volcano.sh/docs/v1.16.0/KeyFeatures/UnifiedScheduling">《Volcano · Unified Scheduling》</a>：支撑 Volcano 通过统一调度直接调度原生工作负载、gang 插件在其调度器插件链里，以及官方把 gang 调度列为做 job 级调度、防止资源碎片、适合分布式训练场景的能力。</li>
+        <li>三家并列对比以及「各家把『一起』扣在哪一步」这个分类是本站归纳：官方文档各自只描述自家机制，没有并列陈述谁替代谁。</li>
+        <li>官方没有一句说明 Volcano 那个 gang 插件本身做了什么；也没有说明提交的 Pod 怎么归到一个 PodGroup（只有 VolcanoJob 未指定时自动建同名 PodGroup 一条）。</li>
+        <li>成组之外的份额、让路与隔离另说，设备怎么进 Pod 另说。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
+</main>
+</body>
+</html>
