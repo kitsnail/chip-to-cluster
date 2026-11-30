@@ -247,13 +247,14 @@ footer code{font-size:12.5px}
 <div class="tree">
   <div class="trunk">
     <h3><a href="01-overview.html">训练集群的 Pod 网络：缺口链全貌</a></h3>
-    <p class="tree-meta">6 个枝 · 10 篇知识点</p>
+    <p class="tree-meta">6 个枝 · 11 篇知识点</p>
     <ul class="branches">
       <li><a href="01-overview.html#backend">起点设定：计算流量走哪种后端网络</a>
         <ul class="leaves">
           <li><a href="note-roce.html">训练集群后端网络：InfiniBand、RoCE、普通以太网怎么选</a><span class="blurb">训练集群后端网络三条路各靠什么保证不丢包，怎么按自己的情况挑</span></li>
           <li><a href="note-pcie-topology.html">PCIe 拓扑：网卡与 GPU 隔了多远，什么会让数据绕道</a><span class="blurb">两块设备在 PCIe 树上隔多远怎么判断，ACS、IOMMU、VFIO、ATS 各在哪一步把数据拦到绕道</span></li>
           <li><a href="note-nccl-collective.html">NCCL 与集合通信：路径上变量能碰四件事，其中算法与距离上限不设时由 NCCL 自行选择</a><span class="blurb">AllReduce 这类集合操作在 NCCL 里是什么，环境变量能碰路径上的哪四件事，以及怎样看见 NCCL 选了什么</span></li>
+          <li><a href="note-switch-topology.html">交换机拓扑：包先上行再下行，路由保证无环的前提一破，等待环就可能出现</a><span class="blurb">fat-tree 把交换机分成哪几层，节点上的网卡有哪两种接法，up-down 路由为什么不成环、哪些情形会打破它</span></li>
         </ul>
       </li>
       <li><a href="01-overview.html#d1">D1 第一块网卡怎么接</a>
