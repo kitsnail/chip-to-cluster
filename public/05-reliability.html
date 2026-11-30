@@ -345,7 +345,7 @@ footer code{font-size:12.5px}
   <p class="dep"><b>缺口</b>　Pod 会被重建，但重建是从头开始，不是接着跑。谁负责存进度、谁负责重启、谁决定收手，是三件不同的事。</p>
   <p><b>补法</b>　「接着跑」只有一条路：把进度写进 checkpoint，再把它读回来，而这两头都得脚本自己实现。丢掉多少由存盘间隔决定——官方示例每个 epoch 存一次，最坏丢一整个 epoch；续跑靠从 state 里取回的 epoch 加一之后继续。分布式检查点让多个 rank 并行读写，每个检查点至少每个 rank 一个文件；读分片张量时每个 rank 只取本地分片所需的那部分，载入期还允许重分片，所以一种拓扑下存的能在另一种拓扑里读回来；代价是各 rank 的 state_dict 键必须一致，不一致会挂住或报错。</p>
   <p>重启这件事归上层。Job 在 Pod 失败或被删时新建 Pod，间隔按 10s、20s、40s 这样指数退避、封顶十分钟，<code>backoffLimit</code> 默认 6，一到就把 Job 标失败并终止还在跑的 Pod；<code>podFailurePolicy</code> 能按容器退出码与 Pod 条件挑，FailJob 直接标失败，Ignore 不计次数并补一个。torchrun 那一层，k 个 worker 失败就把全部 worker 停掉重生，次数受 <code>max_restarts</code> 限制；agent 失败只算一个本地 worker 组的失败，是整个 job 一起失败还是换节点，交给上层的 job manager；失败或成员变化时活着的 worker 立刻被杀，所以必须自己存；开弹性时 WORLD_SIZE 会跟着变，不能硬编码。</p>
-  <p><b>边界</b>　本格只写谁存、谁重启、谁收手。checkpoint 该落在哪一层存储见<a href="note-dataset-checkpoint.html">数据集读与 checkpoint 写</a>，设备侧的健康判定见上一格；间隔取多少官方没有规定。</p>
+  <p><b>边界</b>　本格只写谁存、谁重启、谁收手。checkpoint 该落在哪一层存储见<a href="note-dataset-checkpoint.html">数据集读与 checkpoint 写</a>，设备侧的健康判定见上一格；间隔取多少官方没有规定。摘除的顺序、每一步由谁执行、怎么撤回见<a href="note-failure-recovery.html">摘除、隔离与从 checkpoint 接着跑</a>。</p>
 </div>
     </div>
   </div>
