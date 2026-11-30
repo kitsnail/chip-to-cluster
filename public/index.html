@@ -333,7 +333,7 @@ footer code{font-size:12.5px}
   </div>
   <div class="trunk">
     <h3><a href="03-scheduling.html">调度与队列：默认调度器只看单个 Pod，成组的训练任务要过四道缺口</a></h3>
-    <p class="tree-meta">4 个枝 · 0 篇知识点</p>
+    <p class="tree-meta">4 个枝 · 1 篇知识点</p>
     <ul class="branches">
       <li><a href="03-scheduling.html#gang">一组 Pod 要么一起起来，要么都不起</a>
       </li>
@@ -342,6 +342,9 @@ footer code{font-size:12.5px}
       <li><a href="03-scheduling.html#preempt">份额不够时谁让路</a>
       </li>
       <li><a href="03-scheduling.html#tenant">分完资源之后隔到哪一层</a>
+        <ul class="leaves">
+          <li><a href="note-tenant-isolation.html">多个团队共用一个集群：隔离的边界画在哪一层，机制就只到那一层</a><span class="blurb">控制面与数据面各画了哪几条隔离边界、每条挡住什么又挡不住什么，以及训练的高速网络走的附加网卡为什么不在任何一条边界之内</span></li>
+        </ul>
       </li>
     </ul>
   </div>

@@ -1,0 +1,159 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念</p>
+    <h1>多个团队共用一个集群：隔离的边界画在哪一层，机制就只到那一层</h1>
+    <p class="sub">读完这一页，你能说清三件事：Kubernetes 的隔离在控制面与数据面各画了几条边界、每条边界画在什么上；每条边界挡住什么、又挡不住什么；以及训练真正跑起来的高速流量，为什么不在这几条边界中的任何一条之内。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>命名空间与授权把边界画在 API 资源上，NetworkPolicy 把边界画在 IP 第 3、4 层的连接上，存储画在命名空间级的申请上，容器沙箱画在操作系统的虚拟化上，节点隔离画在节点归属上——每条机制只覆盖它画那条边界所钉住的那一层，边界之外的事它不管。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认三个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次，这里只给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">Namespace</span>命名空间</h3>
+        <p>在单个集群里给成组 API 资源划一个范围：资源归在各自的命名空间里；它是控制面隔离的起点，却不是终点。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">RBAC</span>基于角色的访问控制</h3>
+        <p>Kubernetes 的授权机制：把权限写进角色，再绑给用户或工作负载，决定谁能在 API 上做什么；它的权限只做加法，没有「拒绝」这一类规则。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">NetworkPolicy</span>网络策略</h3>
+        <p>按 IP 第 3、4 层连接定义谁可以和谁通信的策略对象；它本身只是一份声明，要由支持它的网络插件来执行，没有这个执行者时策略不生效。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>按命名空间划了租户，发出去的流量从哪块网卡走，却没有哪一层负责回答</h2>
+    <p class="lead">设想一个共享集群，上面有若干团队（示例假设），每个团队一个命名空间，再配上授权与网络策略，让它们彼此碰不到对方的 API 资源，也拦得住一部分网络连接。其中一个团队拉起一个跨多台机器的训练任务，进程之间要持续互传梯度。到这里出现一个问题：这些发出去的流量，究竟从哪块网卡走——而画好的那几条隔离边界，有没有一条正画在这块网卡上？</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 470" role="img" aria-label="Kubernetes 的隔离分层：左边纵向叠着五条边界，从上到下依次是控制面（边界画在 API 资源上）、网络（边界画在第 3、4 层的连接上）、存储（边界画在命名空间级的申请上）、容器沙箱（边界画在操作系统的虚拟化上）、节点隔离（边界画在节点归属上）；右边一栏是主 CNI 之外的附加网卡，训练的高速流量从这里走，这一栏与左边五条边界之间没有交集" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<text x="40" y="34" font-size="12.5" font-weight="700" fill="#4f46e5">Kubernetes 画的五条边界</text>
+<text x="790" y="34" font-size="12.5" font-weight="700" fill="#b45309">主 CNI 之外</text>
+
+<rect x="40" y="52" width="700" height="64" rx="10" fill="#fbfcfe" stroke="#e2e8f0"/>
+<text x="60" y="78" font-size="13" font-weight="700" fill="#4f46e5">控制面</text>
+<text x="60" y="99" font-size="12" fill="#475569">边界画在 API 资源上：命名空间圈住资源，授权决定谁能改它们</text>
+
+<rect x="40" y="124" width="700" height="64" rx="10" fill="#fbfcfe" stroke="#e2e8f0"/>
+<text x="60" y="150" font-size="13" font-weight="700" fill="#4f46e5">网络</text>
+<text x="60" y="171" font-size="12" fill="#475569">边界画在 IP 第 3、4 层的连接上：策略按地址与端口放行或收窄</text>
+
+<rect x="40" y="196" width="700" height="64" rx="10" fill="#fbfcfe" stroke="#e2e8f0"/>
+<text x="60" y="222" font-size="13" font-weight="700" fill="#4f46e5">存储</text>
+<text x="60" y="243" font-size="12" fill="#475569">边界画在命名空间级的申请上：卷的申请挂在租户自己的命名空间里</text>
+
+<rect x="40" y="268" width="700" height="64" rx="10" fill="#fbfcfe" stroke="#e2e8f0"/>
+<text x="60" y="294" font-size="13" font-weight="700" fill="#4f46e5">容器沙箱</text>
+<text x="60" y="315" font-size="12" fill="#475569">边界画在操作系统的虚拟化上：容器共用一个内核，隔离弱于硬件虚拟机</text>
+
+<rect x="40" y="340" width="700" height="64" rx="10" fill="#fbfcfe" stroke="#e2e8f0"/>
+<text x="60" y="366" font-size="13" font-weight="700" fill="#4f46e5">节点隔离</text>
+<text x="60" y="387" font-size="12" fill="#475569">边界画在节点归属上：一组节点专供一个租户，禁止不同租户混跑</text>
+
+<line x1="770" y1="52" x2="770" y2="404" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="6 5"/>
+
+<rect x="790" y="52" width="190" height="352" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.6"/>
+<text x="885" y="196" font-size="13" font-weight="700" fill="#b45309" text-anchor="middle" transform="rotate(-90 885 196)">附加网卡</text>
+<text x="885" y="238" font-size="11.5" fill="#b45309" text-anchor="middle">训练的高速流量</text>
+<text x="885" y="256" font-size="11.5" fill="#b45309" text-anchor="middle">从这里走</text>
+
+<text x="500" y="446" font-size="12" fill="#64748b" text-anchor="middle">左右两栏之间没有交集：左边五条边界，一条都不画在右边这块网卡上</text>
+</svg></div>
+      <figcaption><b>读法：</b>从上往下读，这是 Kubernetes 一共画出的五条边界，每一条钉在一种东西上，左上角的标题就是它画在哪一层。右边一栏是主 CNI 之外的附加网卡，训练的高速流量从这里走；虚线是两栏的分界，它表示左右没有交集——左边五条边界里没有任何一条画在右边这块网卡上。</figcaption>
+    </figure>
+    <p>五条边界各自钉在不同的东西上，所以「挡住什么、挡不住什么」要逐条看。而右边那一栏是不是真的没有任何一条边界覆盖，正落在「官方把策略的作用范围写在哪一层」这个问题上，留到后面单独说。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">LAYERS</p>
+    <h2>每条边界钉在一种东西上，能挡住的也就只到那一种东西</h2>
+    <p class="lead">承接上一节：五条边界各钉在不同的东西上。下表每一行是一层，横向答同一组问题——边界画在什么上、挡住什么、又挡不住什么。先看控制面这一层，它管的是 API 资源。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th></th><th>边界画在什么上</th><th>挡住什么</th><th>挡不住什么</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>控制面 · 命名空间</td>
+          <td>API 资源的归属：把成组资源装进一个命名空间</td>
+          <td>把成组的 API 资源圈进同一个命名空间，可按租户成组划分</td>
+          <td>命名空间本身不足以隔离租户，还得配其他资源与网络插件；无法归入命名空间的资源（如自定义资源定义、存储类、Webhook）也照不进这个范围</td>
+        </tr>
+        <tr>
+          <td>控制面 · 授权（RBAC）</td>
+          <td>谁来操作 API：把权限写进角色再绑给用户或负载</td>
+          <td>把权限限制在角色限定的范围内；这是控制面最关键的一层，能改 API 资源就能改掉别的策略</td>
+          <td>权限只做加法、没有拒绝规则；Role 限定在某个命名空间内，ClusterRole 不是命名空间资源，跨得出去</td>
+        </tr>
+        <tr>
+          <td>网络 · NetworkPolicy</td>
+          <td>IP 第 3、4 层的连接：按地址与端口定义通信</td>
+          <td>在支持它的网络插件上，收紧 Pod 进出方向的连接；Pod 默认对进出方向都是非隔离的，被策略同时选中且方向相符后才隔离</td>
+          <td>默认所有 Pod 之间可以互通、流量不加密；没有实现它的执行者时策略只是一份不生效的声明</td>
+        </tr>
+        <tr>
+          <td>存储</td>
+          <td>命名空间级的卷申请（PersistentVolumeClaim）</td>
+          <td>把存储系统的一部分划出来，专供某个租户的命名空间使用</td>
+          <td>卷本体（PersistentVolume）是集群级资源，生命周期独立于命名空间；多个租户共用同一个存储类时，要额外设好回收策略才不会跨命名空间复用</td>
+        </tr>
+        <tr>
+          <td>容器沙箱</td>
+          <td>操作系统的虚拟化：容器共用内核</td>
+          <td>把应用关进各自的运行环境，边界由操作系统的虚拟化提供</td>
+          <td>容器沙箱的隔离边界弱于硬件虚拟机；未修补的漏洞可被用来做容器逃逸，去够到主机资源</td>
+        </tr>
+        <tr>
+          <td>节点隔离</td>
+          <td>节点归属：一组节点专供一个租户</td>
+          <td>把租户负载分到不同节点上、禁止混跑，降低 noisy tenant 问题，也把逃逸后的可达范围限在本节点</td>
+          <td>即使租户负载分布在不同节点，kubelet 与（非虚拟控制面情形下的）API 服务仍是共享服务，逃逸者可借此横向移动</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>把表横着读，控制面这一行的两个机制都不是「网上」的事：命名空间管资源归属，授权管谁能改资源，它们的对象是 API 资源本身。这是全页的调子——下面一层一层看下去，每层的边界都钉在别的东西上。</p>
+    <p>数据面里，网络与存储两条边界画得最清楚：网络钉在 IP 第 3、4 层的连接上，存储钉在命名空间级的卷申请上。两者都只覆盖「连接」或「申请」这类被它们认得的对象——认不出、不归它们管的东西，就落在这两条边界之外。</p>
+    <p>再把容器沙箱与节点隔离两行放在一起看：沙箱的边界画在操作系统的虚拟化上，因为容器共用一个内核，所以这条边界比硬件虚拟机薄；节点隔离的边界画在节点归属上，代价是哪怕租户负载分到不同节点，kubelet 与 API 服务仍是共享的。两条边界都画得很靠下，能盖住的也各只到一层。表到此为止，还剩一处没交代——训练那批高速流量走的网卡，在前面的行里根本没有出现。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">GAP</p>
+    <h2>官方把策略的作用范围写在第 3、4 层的连接上，网卡这一层在文档里没有出现</h2>
+    <p class="lead">承接上一节：表里「网络」这一行的边界画在连接上，那么它认哪些对象、由谁来执行？答案要从官方对策略作用范围的写法里找。</p>
+    <p>官方把网络策略的作用范围写成 IP 地址或端口层（也就是 OSI 第 3、4 层）的流量，并给出限定：集群必须使用支持其强制执行的网络插件。要放行谁，官方让策略用三类标识符来指名——允许的其他 Pod、允许的命名空间、以及带 CIDR 的 IP 段；执行的活交给网络插件，集群的网络模型本身也是由一个 CNI 插件实现的。也就是说，这条边界认得的是 Pod、命名空间、IP 段这三个层面的对象，执行者是网络插件。</p>
+    <p>到这里要停一下，把没出现的东西说清楚：在这几份最相关的官方文档里，没有一处把网卡、第二块网卡或多网络列为策略的作用对象，也没有一处把它列进执行范围。附加网卡作为一层，在官方文档里是缺的。这一节只说「官方没写到这一层」，不往下推断「这块网卡上的流量因此不受策略约束」——那是一句文档没有支撑的话，这里不写。</p>
+    <p>五条边界钉在五种东西上，连同这条没有写到的网卡层，合起来回答开头的那个问题：隔离的边界画在哪一层，机制就只到那一层。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-11-30 取用，Kubernetes 文档按文档站版本选择器取 v1.37。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/security/multi-tenancy/">《Multi-tenancy》</a>：支撑控制面与数据面的分层、各层的定义与说法——命名空间是起点而非终点、控制面最关键的是授权、默认 Pod 互通且流量不加密、卷申请是命名空间级而卷本体是集群级、容器沙箱弱于硬件虚拟机、节点隔离把风险限在本节点、kubelet 与 API 服务仍是共享服务。</li>
+        <li><a href="https://kubernetes.io/docs/reference/access-authn-authz/rbac/">《RBAC》</a>：支撑权限只做加法、没有拒绝规则，以及 Role 限定在某个命名空间内、ClusterRole 不是命名空间资源。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/services-networking/network-policies/">《Network Policies》</a>：支撑策略的作用范围是 IP 第 3、4 层的连接、作用对象是 Pod 与命名空间与 IP 段三类标识符、由网络插件实现、Pod 默认对进出方向非隔离。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/">《Network Plugins》</a>：支撑集群网络模型由一个 CNI 插件实现。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/">《Taint and Toleration》</a>：支撑节点隔离的实现方式——给节点打 taint 只作放行，要独占还须给节点加标签并用 node affinity 约束 Pod。</li>
+        <li>官方没写：网卡、第二块网卡与多网络都没有被列为网络策略的作用对象或执行范围，附加网卡这一层在官方文档里是缺的；这里只照写「未述」，不外推它的流量是否受策略约束。官方没有把这些层排成一条从控制面到数据面的因果链。</li>
+      </ul>
+    </footer>
+  </div>
+</section>

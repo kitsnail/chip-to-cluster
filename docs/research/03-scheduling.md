@@ -125,6 +125,6 @@
 - 「谁有资格进入竞争、分多少」这一问里，K8s 原生只到命名空间级的 ResourceQuota 与 scope，没有队列、也没有份额借用与回收；页面不把 ResourceQuota 写成队列，也不写 K8s 原生做队列间借用。
 - Kueue 的 Fair Sharing 原文另有一节讲 share value 是什么（Kueue 抢占页 L320-323，说明 Kueue 给每个 ClusterQueue 赋一个数值、按 ClusterQueue 的 .spec.fairSharing.weight 加权），表第 70 行只取了「准入偏向 share value 最低者、抢占偏向驱逐最高者」两句；页面按表写，不展开算法。
 - Kueue 抢占页还写到 PreemptionConfig CRD 等 Alpha 内容（L271），未入表，页面不写。
-- 隔离只写到控制平面（命名空间、授权/RBAC）与网络（NetworkPolicy）两层：多租户页没有展开存储、运行时等其余层的隔离，页面不写。
+- 干页第 4 格只写到控制平面（命名空间、授权/RBAC）与网络（NetworkPolicy）两项：存储、容器沙箱与节点隔离由叶页 `note-tenant-isolation`（3.B4）另开一页展开，本干页不写（本页脚注按此改了口径，原文案曾写成「多租户页没有展开存储、运行时等其余层」，与叶页实际范围不符）。
 - 表里的具体数字（minCount、minMember、单个 Workload 的 PodGroupTemplate 上限 8、PriorityClass 取值范围 -2147483648 到 1000000000、被抢占 Pod 的默认优雅终止期 30 秒）都取自官方文档原文，不是实测；页面若写须带出处，并标明是文档规定的取值，不写成实测结果。
 - 本页是干页，每个机制的细节留给叶页；叶页写成之前页面不链接它们。
