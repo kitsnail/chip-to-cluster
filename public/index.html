@@ -356,7 +356,7 @@ footer code{font-size:12.5px}
   </div>
   <div class="trunk">
     <h3><a href="04-storage.html">存储与数据：从块设备到容器里的文件，要过三道缺口</a></h3>
-    <p class="tree-meta">3 个枝 · 1 篇知识点</p>
+    <p class="tree-meta">3 个枝 · 2 篇知识点</p>
     <ul class="branches">
       <li><a href="04-storage.html#stack">底子：数据放在哪一层</a>
         <ul class="leaves">
@@ -364,6 +364,9 @@ footer code{font-size:12.5px}
         </ul>
       </li>
       <li><a href="04-storage.html#csi">存储怎么接进来、卷怎么交到 Pod</a>
+        <ul class="leaves">
+          <li><a href="note-csi-shared-fs.html">CSI 交付一个卷：访问模式划出边界，共享文件系统把边界挪到网络上</a><span class="blurb">CSI 把存储系统接进 Kubernetes，共享文件系统则决定多个 Pod 能否同时读写同一份数据。</span></li>
+        </ul>
       </li>
       <li><a href="04-storage.html#data">训练自己的读写模式</a>
       </li>
