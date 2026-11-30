@@ -23,7 +23,7 @@
       </div>
       <div class="card teal">
         <h3><span class="n">controller</span>控制器</h3>
-        <p>执行主机提交到提交队列里的命令、把完成发布到完成队列的那一端；SATA 侧做这件事的是 AHCI，一类在系统内存与 SATA 设备之间搬数据的 PCI 设备。</p>
+        <p>NVMe 里执行主机提交到提交队列里的命令、把完成发布到完成队列的那一端；SATA 侧做这件事的是 AHCI，一类在系统内存与 SATA 设备之间搬数据的 PCI 设备。</p>
       </div>
       <div class="card">
         <h3><span class="n">queue</span>队列</h3>
@@ -35,7 +35,7 @@
       </div>
       <div class="card">
         <h3><span class="n">filesystem</span>文件系统</h3>
-        <p>在设备上组织数据的那套结构；内核里的 VFS 向用户态程序提供文件系统接口，并让不同的实现共存。</p>
+        <p>挂载时被接上树的那一层：-t 后面的参数指的就是它的类型。内核里的 VFS 向用户态程序提供文件系统接口，并让不同的实现共存。</p>
       </div>
       <div class="card teal">
         <h3><span class="n">mount</span>挂载</h3>
@@ -49,7 +49,7 @@
   <div class="wrap">
     <p class="label">PROBLEM</p>
     <h2>慢在哪一层要先有链条：词只有放回链上才有位置</h2>
-    <p class="lead">一个训练任务在读 /data/… 下的数据集，某几个 batch 明显变慢（示例假设）。进程只认这个路径；路径底下是本地盘还是网络另一头的共享、盘是怎么被读的，它都看不见。下面是一条读请求实际要经过的环节。</p>
+    <p class="lead">一个训练任务在读 /data/… 下的数据集，某几个 batch 明显变慢（示例假设）。进程只认这个路径；路径底下是本地盘还是网络另一头的共享、盘是怎么被读的，它都看不见。下面一条链把读请求要经过的环节排开——这是本站的排法，不是官方给出的流程。</p>
     <figure class="fig">
       <div class="figbox"><svg viewBox="0 0 1000 560" role="img" aria-label="一条读请求自上而下经过的环节：进程、路径、界外、挂载点、文件系统、块设备、块层队列、接口的队列、控制器、介质。路径与挂载点之间是进程看不见的分界；挂载点与接口队列两处标出「词在这里」" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
 <defs><marker id="st1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
@@ -98,7 +98,7 @@
 <section class="sec">
   <div class="wrap">
     <p class="label">ROADS</p>
-    <h2>同样是排队，NVMe 把队列交到每个核手里，SATA 侧一个端口只有一条最多 32 槽的 command list</h2>
+    <h2>同样是排队：NVMe 设计上允许每个核各用一个队列对，SATA 侧一个端口只有一条最多 32 槽的 command list</h2>
     <p class="lead">上一节把接口标成链上的一环；这一环里两种接口的做法正好相反，先看它们各自的队列长什么样。</p>
     <table class="tbl nowrap-1">
       <thead><tr><th></th><th>NVMe</th><th>SATA 走 AHCI</th></tr></thead>
@@ -190,8 +190,8 @@
 <section class="sec">
   <div class="wrap">
     <p class="label">WORKLOAD</p>
-    <h2>到了训练这一层读写分成两处：读在 worker 进程里，写出来的是每个 rank 一份的分片文件，落在哪种卷上由 K8s 的卷决定</h2>
-    <p class="lead">上一节把路径接到文件系统；真正的读写发生在最上面这一格，而且分成两处。</p>
+    <h2>读写分成两处：读可以摊到多个 worker 进程，写出来的是每个 rank 至少一份的分片文件，落在哪种卷上由 K8s 的卷决定</h2>
+    <p class="lead">上一节把路径接到文件系统；真正的读写发生在最上面这一格，而且分成两处——读这一侧是 PyTorch 的 DataLoader，写这一侧是分布式检查点（DCP）。</p>
     <table class="tbl">
       <thead><tr><th></th><th>读数据集</th><th>写 checkpoint</th></tr></thead>
       <tbody>
@@ -199,7 +199,7 @@
           <td>num_workers 默认 0，取数据就在初始化该 DataLoader 的同一个进程里做，可能阻塞计算；设成正整数会开启多进程加载，每次创建迭代器时开出对应数量的 worker，数据集访问连同它内部的 IO 与 transforms 都在 worker 里跑。</td>
           <td>每个 rank 只写自己本地的分片。</td></tr>
         <tr><td>产出什么</td>
-          <td>取到的数据，仍留在取数的那个进程里。</td>
+          <td>取到的样本；取数的动作在 worker 里，不在训练进程里（num_workers 为正时）。</td>
           <td>每个 checkpoint 是多个文件、至少每个 rank 一个，而不是单个文件。</td></tr>
         <tr><td>用什么写、对路径什么要求</td>
           <td>—</td>
@@ -226,17 +226,17 @@
   <div class="wrap">
     <p class="label">HOW TO CHOOSE</p>
     <h2>认词的办法是把词对回它管的那一段</h2>
-    <p class="lead">下表把前文出现过的每个词对回它的位置，并指出出问题时先看哪里。</p>
+    <p class="lead">下表把这一页的词对回它的位置，并指出出问题时先看哪里。</p>
     <table class="tbl">
       <thead><tr><th>你看到的词</th><th>它管哪一段</th><th>出问题先看哪里</th></tr></thead>
       <tbody>
         <tr><td>NVMe 与 SATA</td><td>接口与队列那一环</td><td>命令在设备侧排成什么样、队列能开多少</td></tr>
-        <tr><td>blk-mq</td><td>内核块层那一环</td><td>软件暂存队列与硬件派发队列的锁和数量</td></tr>
+        <tr><td>blk-mq</td><td>内核块层那一环</td><td>软件暂存队列每条各自的锁、队列数量按 per-CPU 或 per-node</td></tr>
         <tr><td>块设备</td><td>介质到内容的交接口</td><td>/dev 下是哪个设备文件、loop 设备挂的是哪个普通文件</td></tr>
         <tr><td>inode 与 superblock</td><td>文件系统内部</td><td>dentry 指向的 inode、已挂载文件系统的 superblock</td></tr>
         <tr><td>挂载点</td><td>路径与文件系统的接缝</td><td>挂的是哪个设备、dir 原来的内容是否已被盖住</td></tr>
-        <tr><td>num_workers</td><td>读发生在哪个进程</td><td>默认 0 就在主进程里取数，正整数才开 worker</td></tr>
-        <tr><td>DCP 与 FileSystemWriter</td><td>写出去是什么形态</td><td>每个 rank 一个分片文件、目录须为空或不存在</td></tr>
+        <tr><td>num_workers</td><td>读发生在哪个进程</td><td>默认 0 就在初始化 DataLoader 的那个进程里取数，正整数才开 worker</td></tr>
+        <tr><td>DCP 与 FileSystemWriter</td><td>写出去是什么形态</td><td>至少每个 rank 一个分片文件、目录须为空或不存在</td></tr>
         <tr><td>emptyDir / hostPath / local / nfs</td><td>最终落在哪种卷</td><td>寿命与介质：随 Pod、随节点，还是 Pod 之外的共享</td></tr>
       </tbody>
     </table>
@@ -260,9 +260,10 @@
         <li><a href="https://kubernetes.io/docs/concepts/storage/volumes/">《Volumes》</a>：支撑 emptyDir 的初始化与删除时机和介质随节点、hostPath 与 local 在节点文件系统上、local 只能用在 PersistentVolume 里、nfs 是网络共享、按位置引用的卷连 Pod 之外的存储且数据在 Pod 删除后仍在。</li>
         <li>链条的顺序与自上而下的排法是本站编排，不是官方定义；「两处都在比队列」的并排也是本站的话，两份规范各自都没提对方，所以「NVMe 的队列比 SATA 多」这类结论是本站的对比。</li>
         <li>官方没说数据集或 checkpoint 该放本地盘还是网络盘；K8s 也没把卷按「本地盘 / 网络盘」分类，页面按它自己的「按生命周期共享 / 按位置引用」来写。</li>
+        <li>「块设备是按块读写的东西」「文件系统是块上的组织结构」是本站对两个词的概括：所引资料只给出块特殊设备文件名、VFS 的接口层与 superblock 的指代，没有给这两个词下定义。</li>
         <li>数字（65,535、1 到 32、32、默认 0）都是文档规定的取值，不是实测；全页没有性能数字。</li>
         <li>mount(2) 抓了未入表，本页不引。</li>
-        <li>边界：NVMe 走 PCIe 之后的拓扑见<a href="note-pcie-topology.html">PCIe 拓扑</a>；DMA 与 BAR 见<a href="note-gdr.html">显存直连</a>；存储怎么接进来、卷怎么交到 Pod 见<a href="04-storage.html#stack">干页的第一格</a>，本页只认词。</li>
+        <li>边界：NVMe 走 PCIe 之后的拓扑见<a href="note-pcie-topology.html">PCIe 拓扑</a>；DMA 与 BAR 见<a href="note-gdr.html">显存直连</a>；存储怎么接进来、卷怎么交到 Pod 见<a href="04-storage.html#csi">干页的第二格</a>，本页只认词。</li>
       </ul>
     </footer>
   </div>
