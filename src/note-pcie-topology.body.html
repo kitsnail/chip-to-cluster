@@ -1,0 +1,244 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念</p>
+    <h1>PCIe 拓扑：数据能不能留在树里走近路，看它要不要上到根复合体</h1>
+    <p class="sub">读完你能说清三件事：GPU 与网卡在 PCIe 树上的距离怎么判断；ACS 与 IOMMU 的设置怎样影响近路；虚拟机里官方对 ACS 与 ATS 各提了什么要求。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>设备在 PCIe 里排成一棵树，包能不能留在树里走近路，受 ACS 与 IOMMU 的设置影响；VFIO 按 IOMMU group 把设备交给用户态，虚拟机里关不掉 ACS，NCCL 要求为性能启用 ATS。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TREE</p>
+    <h2>PCIe 设备排成一棵树，两块设备隔多远，看它们的共同上级在哪一层</h2>
+    <p class="lead">GPU 和网卡都插在 PCIe 上。PCIe 不是一条共享的总线，而是一棵树：根是 CPU 一侧的根复合体，中间的分叉由交换芯片担任，叶子是 GPU、网卡这样的设备。两块设备要对话，包从一个叶子往上走到两者的共同上级，再往下走到另一个叶子。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 900 400" role="img" aria-label="一台假设的双路服务器的 PCIe 树：网卡 NIC0 与四块 GPU 的距离依次是 PIX、PXB、PHB、SYS" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<text x="10" y="20" font-size="13" font-weight="700" fill="#64748b">示意：假设的一台双路服务器，只看网卡 NIC0 到各块 GPU 的距离</text>
+<rect x="10" y="32" width="630" height="300" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="24" y="52" font-size="12" font-weight="700" fill="#64748b">NUMA 节点 0</text>
+<rect x="690" y="32" width="200" height="300" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="704" y="52" font-size="12" font-weight="700" fill="#64748b">NUMA 节点 1</text>
+<path d="M300 98 L195 140 M480 98 L480 140 M195 176 L105 220 M195 176 L265 220 M105 256 L55 300 M105 256 L140 300 M265 256 L265 300 M790 98 L790 140" stroke="#94a3b8" stroke-width="2" fill="none"/>
+<path d="M540 78 H690" stroke="#94a3b8" stroke-width="2" fill="none" stroke-dasharray="5 4"/>
+<text x="615" y="70" font-size="11" text-anchor="middle" fill="#475569">CPU 间互联</text>
+<rect x="240" y="58" width="300" height="40" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="1.6"/>
+<text x="390" y="83" font-size="13.5" font-weight="700" text-anchor="middle" fill="#b45309">CPU 0 的根复合体</text>
+<rect x="700" y="58" width="180" height="40" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="1.6"/>
+<text x="790" y="83" font-size="13.5" font-weight="700" text-anchor="middle" fill="#b45309">CPU 1 的根复合体</text>
+<rect x="110" y="140" width="170" height="36" rx="8" fill="#eff6ff" stroke="#0369a1" stroke-width="1.6"/>
+<text x="195" y="163" font-size="13" font-weight="700" text-anchor="middle" fill="#0369a1">交换芯片 X</text>
+<rect x="40" y="220" width="130" height="36" rx="8" fill="#eff6ff" stroke="#0369a1" stroke-width="1.6"/>
+<text x="105" y="243" font-size="13" font-weight="700" text-anchor="middle" fill="#0369a1">交换芯片 A</text>
+<rect x="200" y="220" width="130" height="36" rx="8" fill="#eff6ff" stroke="#0369a1" stroke-width="1.6"/>
+<text x="265" y="243" font-size="13" font-weight="700" text-anchor="middle" fill="#0369a1">交换芯片 B</text>
+<rect x="20" y="300" width="70" height="32" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.6"/>
+<text x="55" y="321" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU0</text>
+<rect x="105" y="300" width="70" height="32" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="2.4"/>
+<text x="140" y="321" font-size="13" font-weight="700" text-anchor="middle" fill="#475569">NIC0</text>
+<rect x="230" y="300" width="70" height="32" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.6"/>
+<text x="265" y="321" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU1</text>
+<rect x="445" y="140" width="70" height="32" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.6"/>
+<text x="480" y="161" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU2</text>
+<rect x="755" y="140" width="70" height="32" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.6"/>
+<text x="790" y="161" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU3</text>
+<rect x="27" y="346" width="56" height="22" rx="11" fill="#fff" stroke="#0d9488" stroke-width="1.6"/>
+<text x="55" y="362" font-size="12" font-weight="700" text-anchor="middle" fill="#0d9488">PIX</text>
+<text x="55" y="388" font-size="11" text-anchor="middle" fill="#475569">同一交换芯片 A</text>
+<rect x="237" y="346" width="56" height="22" rx="11" fill="#fff" stroke="#0369a1" stroke-width="1.6"/>
+<text x="265" y="362" font-size="12" font-weight="700" text-anchor="middle" fill="#0369a1">PXB</text>
+<text x="265" y="388" font-size="11" text-anchor="middle" fill="#475569">经交换芯片 A、X、B</text>
+<rect x="452" y="346" width="56" height="22" rx="11" fill="#fff" stroke="#b45309" stroke-width="1.6"/>
+<text x="480" y="362" font-size="12" font-weight="700" text-anchor="middle" fill="#b45309">PHB</text>
+<text x="480" y="388" font-size="11" text-anchor="middle" fill="#475569">同一 NUMA，流量经 CPU</text>
+<rect x="762" y="346" width="56" height="22" rx="11" fill="#fff" stroke="#b91c1c" stroke-width="1.6"/>
+<text x="790" y="362" font-size="12" font-weight="700" text-anchor="middle" fill="#b91c1c">SYS</text>
+<text x="790" y="388" font-size="11" text-anchor="middle" fill="#475569">还要跨 CPU 间互联</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>从 NIC0 出发沿线往上走，到与某块 GPU 的共同上级后再往下。每块 GPU 下方的标签是它与 NIC0 的距离，用的是 NVIDIA 集合通信库 NCCL 的 <code>NCCL_NET_GDR_LEVEL</code> 取值里的四个名字：两者在同一块交换芯片下的是 PIX；要经过几块交换芯片的是 PXB；在同一 NUMA 节点、流量经过 CPU 的是 PHB；还要跨到另一个 NUMA 节点的是 SYS。虚线框是 NUMA 节点，各有自己的 CPU 与内存。</figcaption>
+    </figure>
+    <p>四级的取值与门限怎么设，见 <a href="note-gdr.html">GPUDirect RDMA</a> 一页。这里要带走的是一条分界线：PIX 与 PXB 的路径经过交换芯片，PHB 的流量要经过 CPU，SYS 还要再跨 CPU 间的互联。下面几节讲的，是什么设置会让本该留在树里的包，也走到分界线的另一边。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认五个词：后面每一节，都是在这棵树上加一条规矩</h2>
+    <p class="lead">树本身只管把包送到。下面五个词是在树上加的规矩，每个在被需要的那一节再展开，这里只给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">ACS</span>PCIe 访问控制</h3>
+        <p>交换芯片等 PCI 桥上的一项设置，按它的设置，设备之间的点对点包可以在交换芯片所在的层级内走完，也可能不行。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">IOMMU</span>设备的地址翻译</h3>
+        <p>可以翻译并限制设备使用的 DMA 地址，有益于隔离与虚拟机；隔离的细节见 <a href="note-sriov.html">SR-IOV</a> 一页。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">group</span>IOMMU group</h3>
+        <p>能与系统里其他设备隔离开的一组设备，是 VFIO 交付设备要用的最小粒度。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">VFIO</span>把设备交给用户态</h3>
+        <p>内核里的一个框架，在 IOMMU 保护的环境里，让用户态程序直接访问设备。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">ATS</span>地址转换服务</h3>
+        <p>虚拟机里，NCCL 为跑到最高性能，要求在网卡上启用它。</p>
+      </div>
+      <div class="card grey">
+        <h3><span class="n">先看</span>相关两页</h3>
+        <p>GPU 的数据怎么直接到网卡，见 <a href="note-gdr.html">GPUDirect RDMA</a>；网卡怎么变成很多块，见 <a href="note-sriov.html">SR-IOV</a>。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ROUTE</p>
+    <h2>树内的路径定义明确，包一旦走到根复合体，就有好几种可能的走法</h2>
+    <p class="lead">回到第一节的树。NVIDIA 的 GPUDirect RDMA 文档把「两个设备必须在同一个上游根复合体下」列为最重要的限制（部分限制取决于平台，可能被解除），并说路径上只有交换芯片的情形最优；内核的 p2pdma 文档概述了包在树里怎么走。两处的措辞并列：NCCL 把 SYS（跨 NUMA 节点）也列为可以启用，CUDA 文档的限制是同一上游根复合体，原文没有说明两者的关系。先补三个词：根端口是根复合体上接出 PCIe 链路的端口，host bridge 是把 PCIe 接进 CPU 的那座桥，事务层包（TLP）就是 PCIe 上传的包。</p>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th>包走到哪</th><th>文档怎么说</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>到根端口或 host bridge 之前</td><td>TLP 的路由定义明确</td></tr>
+        <tr><td>途经交换芯片</td><td>按 ACS 设置，事务可以完全在 PCIe 层级内路由，不到达根端口</td></tr>
+        <tr><td>到了 host bridge</td><td>可能从同一个根端口折回，也可能在 CPU 内部转到另一个根端口，或在 CPU 内部路由</td></tr>
+        <tr><td>在不同的 PCIe 树（层级域）之间</td><td>PCIe 规范没有定义这种转发，内核默认阻止；内核另有一份已知可用硬件的允许列表，列入的硬件，任意两个 PCIe 设备间的点对点会被允许</td></tr>
+      </tbody>
+    </table>
+    <p>这张表里，只有第二行给了留在树里的机会，条件是 ACS 的设置。下一节看官方对 ACS 怎么处置。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ACS</p>
+    <h2>NCCL 排故页的处置：裸机上交换芯片若开了 ACS，需要关闭；IO 虚拟化可能把点对点的包引回根复合体</h2>
+    <p class="lead">上一节说，途经交换芯片的包能否留在树里，取决于 ACS 的设置。NCCL 的 GPU 故障排查页在 ACS 一节里说了裸机上会发生什么。检查与操作的步骤，见 <a href="note-gdr.html">GPUDirect RDMA</a> 一页。</p>
+    <div class="grid g2">
+      <div class="card warn">
+        <h3><span class="n">1</span>现象与处置</h3>
+        <p>裸机上，IO 虚拟化（VT-d 或 IOMMU）可能干扰 GPU Direct，把所有 PCI 点对点流量重定向到 CPU 的根复合体，造成性能明显下降，甚至挂死；交换芯片上若开了 ACS，需要关闭。有的系统能在 BIOS 里关掉 IO 虚拟化或 VT-d；Broadcom PLX 设备可在操作系统里关，但每次重启后要重做。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>合起来读：ACS 与 IOMMU</h3>
+        <p>把三处文档合起来读：内核说途经交换芯片时，按 ACS 设置事务可以留在树里；NCCL 说 IO 虚拟化可能把点对点流量重定向到根复合体，并要求关掉 ACS；VFIO 页说不具备 ACS 能力的桥，可能让包不经 IOMMU 就被重定向。合起来看，ACS 的重定向，似乎也是让包经过 IOMMU 的办法。三处原文各写了其中一半，这一条是合起来读出的。</p>
+      </div>
+    </div>
+    <p>第 2 张卡把话题交给 IOMMU：NCCL 把它和重定向写在一起，而 GPUDirect RDMA 对它还有一条自己的要求。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">IOMMU</p>
+    <h2>GPUDirect RDMA 目前要求 IOMMU 关闭或直通：它依赖各设备看到相同的物理地址</h2>
+    <p class="lead">IOMMU 可以翻译并限制设备使用的 DMA 地址，有益于隔离。GPUDirect RDMA 目前依赖各个 PCI 设备看到的物理地址相同，NVIDIA 的 GPUDirect RDMA 文档由此写明了它对 IOMMU 的要求。</p>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th>IOMMU 的配置</th><th>GPUDirect RDMA</th><th>原文给的原因</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>关闭，或配成直通（pass-through）翻译</td><td>工作的必要条件之一</td><td>它依赖各 PCI 设备看到的物理地址相同</td></tr>
+        <tr><td>做非 1:1 的翻译（设备用的地址与物理地址不是一一对应）</td><td>不兼容</td><td>与上述依赖不兼容</td></tr>
+      </tbody>
+    </table>
+    <p>NCCL 的 GPU 故障排查页在「Linux 裸机 IOMMU 与 PCIe 点对点」一节说，Linux 裸机上 CUDA 与 NVIDIA 驱动栈不支持开着 IOMMU 的 PCIe 点对点内存传输；在受影响的系统上，症状可能像应用或框架的 bug，而不是一条清楚的 NCCL 错误。下一节看 IOMMU 在隔离这一面怎样被 VFIO 用上。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">VFIO</p>
+    <h2>VFIO 以 IOMMU group 为单位交设备，设备与桥的某些情形会让隔离的粒度变粗</h2>
+    <p class="lead">VFIO 是内核里与 IOMMU、设备都无关的一个框架，在 IOMMU 保护的安全环境里，把设备的直接访问交给用户态。内核文档按 IOMMU group 这个单位来交付。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>group 是什么</h3>
+        <p>IOMMU 的接口支持 group：能与系统里其他所有设备隔离开的一组设备，是 VFIO 的所有权单位。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">2</span>组内要一起绑</h3>
+        <p>组内有多个设备时，每个设备都要绑定到 VFIO 驱动，组上的 VFIO 操作才被允许。原文括注：没有 VFIO 驱动时，只把设备从宿主驱动解绑，也足以让 group 可用，但那个设备本身不可用。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>一个组一个所有者</h3>
+        <p>通过设备节点访问，仍受 group 语义约束：同一个 group 里，能做 DMA 的所有者只能有一个。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">4</span>哪些情形让隔离变粗</h3>
+        <p>原文举了几例（这里取两个，另有桥遮蔽设备等情形）：多功能 PCI 设备的功能之间可能有后门；不具备 ACS 能力的桥，可能允许包不经 IOMMU 就被重定向。这样的情形可能降低隔离的粒度。</p>
+      </div>
+    </div>
+    <p>VFIO 页写到，隔离的粒度会受设备、互连与 IOMMU 的拓扑影响。NCCL 的排故页在虚拟机场景下对 ACS 另有说法，下一节看它。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ATS</p>
+    <h2>虚拟机里关不掉 ACS，NCCL 要求为最高性能在网卡上启用 ATS</h2>
+    <p class="lead">ACS 一节的处置是关掉交换芯片上的 ACS。NCCL 在同一节的虚拟机小段里说，这一条在虚拟机里走不通。</p>
+    <div class="grid g3">
+      <div class="card warn">
+        <h3><span class="n">1</span>虚拟机离不开 ACS</h3>
+        <p>NCCL 的 GPU 故障排查页说，虚拟机需要 ACS 才能工作，所以关闭 ACS 不是选项。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>官方写的要求</h3>
+        <p>要在虚拟机内跑到最高性能，需要在网络适配器上启用 ATS。原文只就虚拟机这样说。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>内核接口里的 ATS</h3>
+        <p>IOMMUFD 文档里有一个通用的能力标志，可标明某设备不支持 ATS 或不能使用 ATS；在 ARM SMMUv3 一侧，原文说 ATS 是每个设备各自的属性，虚拟机监控程序若在 ACPI/DT 里把设备描述为支持 ATS，应设置相应字段。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">CHEATSHEET</p>
+    <h2>速查：看到现象，先判断是哪一层让数据绕了道</h2>
+    <table class="tbl">
+      <thead>
+        <tr><th>现象或情形</th><th>先看哪一层</th><th>官方的说法</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>GPU 与网卡不在同一个上游根复合体下</td><td>树上的位置</td><td>最重要的限制；另有一些限制取决于平台，可能被解除</td></tr>
+        <tr><td>裸机上点对点流量降速甚至挂死</td><td>ACS、IO 虚拟化</td><td>IO 虚拟化可能把点对点流量重定向到根复合体；交换芯片上的 ACS 需要关闭</td></tr>
+        <tr><td>Linux 裸机上开着 IOMMU 做点对点传输</td><td>IOMMU 配置</td><td>CUDA 与驱动栈不支持这种点对点；受影响的系统上，症状可能像应用或框架的 bug</td></tr>
+        <tr><td>IOMMU 做非 1:1 的翻译</td><td>IOMMU 配置</td><td>GPUDirect RDMA 目前要工作，IOMMU 要关闭或配成直通；与非 1:1 翻译不兼容</td></tr>
+        <tr><td>对 group 做 VFIO 操作不被允许</td><td>IOMMU group</td><td>组内有多个设备时，每个都要绑到 VFIO 驱动（原文另有括注）</td></tr>
+        <tr><td>虚拟机里要性能</td><td>ATS</td><td>ACS 关不掉；要在网络适配器上启用 ATS</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>取自 NVIDIA 与 Linux 内核的官方文档，2026-11-30 重新抓取：NCCL 用户指南的环境变量页与 GPU 故障排查页（页眉 NCCL 2.32.3）；CUDA 文档里的《GPUDirect RDMA》概览（13.5 版面）；内核文档站的 VFIO 页与 IOMMUFD 页（页眉 7.4.0-rc5）；内核 master 分支的 p2pdma 文档（无版本号，随内核演进可能变化）。</li>
+        <li>PIX、PXB、PHB、SYS 的含义取自 NCCL 的 <code>NCCL_NET_GDR_LEVEL</code> 取值说明；图里的服务器是为画出四级而假设的一台机器，不对应任何真实机型。</li>
+        <li>根复合体、交换芯片、NUMA 节点、根端口、host bridge、TLP 的一句话说明，是本站的概括，所取的官方文档没有给出这些词的通用定义；IOMMU 的作用取自 NCCL 排故页。ATS 的工作机制、它与 IOMMU 翻译怎样配合，文档没有展开，页面不写。</li>
+        <li>ACS 一节第 2 张卡，是把内核 p2pdma、NCCL 排故与 VFIO 三处原文合起来读出的，不是任何一份文档的原句；速查表「先看哪一层」一列，也是本站的判断，官方列才是原文的说法。</li>
+        <li>各条的限定：IOMMU 一节的要求，原文用 currently 说明 GPUDirect RDMA 目前的依赖；Linux 裸机一句只就裸机说；ACS 的处置与 IO 虚拟化的现象写在 NCCL 的裸机小节；ATS 的建议原文只就虚拟机说；ATS 的接口说明里，通用能力位与 SMMUv3 字段是两处不同的语境；p2pdma 的允许列表一句，语境是不同层级域之间的转发。</li>
+        <li>本页没有任何性能数字，没有实测；NCCL_NET_GDR_LEVEL 怎么设，见 <a href="note-gdr.html">GPUDirect RDMA</a>，VF 怎么切见 <a href="note-sriov.html">SR-IOV</a>。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
