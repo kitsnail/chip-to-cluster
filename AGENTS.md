@@ -92,8 +92,8 @@ scratch/
 - 只写自己的话、出处、取用日期与必要的短摘录，不整页拷贝第三方文档；整页抓取留在 `scratch/`。
 - 内容生产遵循 [ADR-0010](docs/decisions/0010-content-pipeline-v2.md)：阶段、「核对」列取值与守卫都在那里，页面只用「支持」的论断；「核对」列留空等于没核对，守卫同样拦截。
 - 流水线的脚本都在 `tools/`，只用标准库，行为由 `npm test` 钉住：S1 用 `python3 -I tools/mksource.py <url> <out> [--raw]` 落盘原文，不手抄；S2 用 `verify_sources.py <topic_dir>`；S3 的输入用 `gen_s3_tables.py <topic_dir> <起>:<止> <out>` 生成，每条带脚本印出的 `#N`，核对者按 `#N` 作答，不让核对者自己数行（数过，会错位），一次不超过 60 条。
-- 流水线各阶段用的模型见 [ADR-0015](docs/decisions/0015-pipeline-model-allocation.md)：主会话（立项、合并与核对、S6 复查）用 Sonnet 5.5，S1、S3、S4、S5 审查的子代理用 Haiku 5.5，派子代理时显式指定模型；S4 页面由子代理起草，主会话不代写；S3 核对者与 S1 起草者各开新会话。
-- 派 Haiku 做 S1 时，一个任务只写一个文件、最多约 10 行论断；任务太大会撞输出上限，什么也不写。「页面没有」「原文没写」一类的否定论断，写进研究总结前先对落盘原文 grep 确认，核对者的同类结论也复核一次。
+- 流水线各阶段用的模型见 [ADR-0017](docs/decisions/0017-pipeline-model-inheritance.md)：按阶段分配模型暂缓（原 [ADR-0015](docs/decisions/0015-pipeline-model-allocation.md) 的 Sonnet 5.5 / Haiku 5.5 分配在当前提供商下不可执行），派子代理时**不指定模型**，继承当前会话模型；S4 页面由子代理起草，主会话不代写；S3 核对者与 S1 起草者各开新会话（同模型下这是主要防线）。
+- 派子代理做 S1 时，一个任务只写一个文件、最多约 10 行论断；任务太大会撞输出上限，什么也不写（原 ADR-0015 的 Haiku 5.5 经验，换模型后未复测）。「页面没有」「原文没写」一类的否定论断，写进研究总结前先对落盘原文 grep 确认，核对者的同类结论也复核一次。
 - 叶页的结构遵循 [ADR-0014](docs/decisions/0014-leaf-template-and-narrative-line.md)：研究总结头部写「中心问题」「逻辑线」，S3 检查问题清单里每一问至少有一条「支持」的论断。
 
 ## 读者
