@@ -67,6 +67,8 @@ PAGES = {
                         '看到一个 Pod 网络性能数字时，怎样看出它测的是什么、能不能和另一个数字并列'),
     'note-pcie-topology': Page('PCIe 拓扑：网卡与 GPU 隔了多远，什么会让数据绕道', 'leaf', '01-overview', 'backend',
                         '两块设备在 PCIe 树上隔多远怎么判断，ACS、IOMMU、VFIO、ATS 各在哪一步把数据拦到绕道'),
+    'note-nccl-collective': Page('NCCL 与集合通信：路径上变量能碰四件事，其中算法与距离上限不设时由 NCCL 自行选择', 'leaf', '01-overview', 'backend',
+                        'AllReduce 这类集合操作在 NCCL 里是什么，环境变量能碰路径上的哪四件事，以及怎样看见 NCCL 选了什么'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
                         '这一页不存在：链接可能写错，或这一页还没写。'),
 }
