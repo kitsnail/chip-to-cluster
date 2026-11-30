@@ -333,7 +333,7 @@ footer code{font-size:12.5px}
   </div>
   <div class="trunk">
     <h3><a href="03-scheduling.html">调度与队列：默认调度器只看单个 Pod，成组的训练任务要过四道缺口</a></h3>
-    <p class="tree-meta">4 个枝 · 2 篇知识点</p>
+    <p class="tree-meta">4 个枝 · 3 篇知识点</p>
     <ul class="branches">
       <li><a href="03-scheduling.html#gang">一组 Pod 要么一起起来，要么都不起</a>
         <ul class="leaves">
@@ -341,6 +341,9 @@ footer code{font-size:12.5px}
         </ul>
       </li>
       <li><a href="03-scheduling.html#quota">谁有资格进入竞争、能分到多少</a>
+        <ul class="leaves">
+          <li><a href="note-quota-preemption.html">配额、借用与抢占：份额是一笔账，记账的地方在队列这一层</a><span class="blurb">份额先写成队列对象，空闲可互借，紧张时按优先级平账，代价落在被抢占的任务身上。</span></li>
+        </ul>
       </li>
       <li><a href="03-scheduling.html#preempt">份额不够时谁让路</a>
       </li>
