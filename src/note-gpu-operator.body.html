@@ -1,0 +1,310 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念</p>
+    <h1>GPU Operator 把整套组件的安装接了过去，但驱动一碰到宿主机，责任就分回你这边</h1>
+    <p class="sub">读完这一页，你能说清三件事：训练节点上的 GPU 组件清单与先后由谁排，驱动受哪些 OS 与内核约束，哪一段责任留在自己手里。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>Operator 按依赖句替你把驱动、容器工具包、设备插件、打标签与监控以 Pod 装到每个 GPU 节点；可驱动必须对上宿主机的 OS 与内核，预装驱动或 DGX Base OS 这类场景还要你先关掉它、设好运行时——责任就划在「容器化驱动」这条线上。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次，这里只给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">Operator</span>运维控制器</h3>
+        <p>在 Kubernetes 里盯着一种自定义对象、把人的运维步骤写成自动调谐的一段程序，用的是 operator 模式。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">operand</span>被管组件</h3>
+        <p>由 Operator 创建、管理的那些对象，在这里就是它往节点上铺的组件 Pod。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">CRD</span>自定义资源定义</h3>
+        <p>往 Kubernetes API 里加一种新对象类型的手段，Operator 靠它把要管的东西做成 API 对象。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">ClusterPolicy</span>集群策略对象</h3>
+        <p>Operator 读取的集群级策略，一个集群一份，里面写驱动、插件等怎么配。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">驱动容器</span>driver container</h3>
+        <p>把 GPU 驱动打进镜像，以特权容器在节点上装内核模块、供宿主机使用。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">NFD</span>节点特征发现</h3>
+        <p>检测节点硬件特征并写成节点标签，是 Operator 在每个节点上的依赖。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>训练节点要跑起来，先得凑齐一整套组件；谁来凑、按什么先后，是第一条缺口</h2>
+    <p class="lead">设想要让一批新机器入列跑训练（几台是示例假设）。官方概述把这道工序说成：配置并管理这类节点，得配置驱动、容器运行时等多个软件组件，困难且易错（「一并装配」是对这句的概括）。难的不在某个组件，而在一整条装配线。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 160" role="img" aria-label="一条链：新节点要跑训练 Pod，推出缺口——一整套 GPU 软件组件，再推出问题——谁来装、按什么先后" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dgo1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="10" y="45" width="250" height="70" rx="10" fill="#475569"/>
+<text x="135" y="73" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">新节点要跑训练 Pod</text>
+<text x="135" y="94" font-size="12" fill="#fff" text-anchor="middle">示例假设</text>
+<rect x="320" y="45" width="330" height="70" rx="10" fill="#4f46e5"/>
+<text x="485" y="72" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">缺口：驱动、运行时、插件、</text>
+<text x="485" y="93" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">标签、监控，一整套</text>
+<rect x="710" y="45" width="280" height="70" rx="10" fill="#b45309"/>
+<text x="850" y="72" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">谁来装？按什么先后？</text>
+<text x="850" y="93" font-size="12" fill="#fff" text-anchor="middle">哪一段又留给你</text>
+<line x1="260" y1="80" x2="318" y2="80" stroke="#475569" stroke-width="1.5" marker-end="url(#dgo1)"/>
+<line x1="650" y1="80" x2="708" y2="80" stroke="#475569" stroke-width="1.5" marker-end="url(#dgo1)"/>
+</svg></div>
+      <figcaption><b>读法：</b>箭头从左到右，表示需求逼出缺口、缺口逼出问题。末端这个问题由两种人回答：Operator 和你，下面的几节就在这条分界上走。</figcaption>
+    </figure>
+    <p>先把 Operator 接了什么看清，再一步步走到它的尽头。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">INVENTORY</p>
+    <h2>清单是明确的：驱动、容器工具包、设备插件、打标签、监控，Operator 的默认安装会把它们以 Pod 铺到每台 GPU 节点</h2>
+    <p class="lead">缺口的第一半是「装什么」。官方把清单直接列了出来，Operator 借 operator 框架自动化管理的，正是供给 GPU 所需的全部 NVIDIA 软件组件。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>驱动</h3>
+        <p>清单里括注「用于启用 CUDA」；默认以容器部署，装的是 open 内核模块驱动。GPU 显存被网卡直接读写的路径，见 <a href="note-gdr.html">GPUDirect RDMA</a>。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>device plugin</h3>
+        <p>清单点名。它把设备报给 kubelet、变成 Pod 能按名字申请的资源，流程见<a href="note-device-plugin.html">设备插件页</a>。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>NVIDIA Container Toolkit</h3>
+        <p>清单点名。默认也以容器部署；主机已有预装运行时的，要把它关掉。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>GFD</h3>
+        <p>清单的写法是「用 GFD 做节点自动打标签」。节点标签本身怎么来，见<a href="note-nfd.html">节点标签页</a>。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">5</span>DCGM 监控与 MIG Manager</h3>
+        <p>默认安装的 Pod 名单里列着这两个，DCGM 一条在清单里写作「基于 DCGM 的监控」。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">6</span>清单还会变</h3>
+        <p>清单带「等」字，且随版本走：26.7.3 的发布说明就更新了工具包与设备插件的版本；每个版本配哪些组件，看组件矩阵。</p>
+      </div>
+    </div>
+    <p>装什么说清了。这些 Pod 不会同时起来，先后由几条依赖句卡着。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ORDER</p>
+    <h2>官方没有顺序表，先后靠几条依赖句卡着：NFD 是最前一环，其余组件要等驱动与工具包成功、等内核模块初始化完</h2>
+    <p class="lead">缺口的另一半是「按什么先后」。官方没有给顺序表，只能从依赖句里读出哪一步被谁卡住。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 210" role="img" aria-label="依赖链：NFD 作依赖在前，驱动 daemonset 与 toolkit 成功之后其余 operand 才起来；驱动还要等内核模块初始化完" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dgo2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="10" y="55" width="160" height="56" rx="10" fill="#0d9488"/>
+<text x="90" y="80" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">NFD</text>
+<text x="90" y="99" font-size="11.5" fill="#fff" text-anchor="middle">节点上的依赖</text>
+<rect x="250" y="55" width="210" height="56" rx="10" fill="#4f46e5"/>
+<text x="355" y="80" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">驱动 daemonset</text>
+<text x="355" y="99" font-size="11.5" fill="#fff" text-anchor="middle">要先成功</text>
+<rect x="540" y="55" width="180" height="56" rx="10" fill="#4f46e5"/>
+<text x="630" y="80" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">toolkit pod</text>
+<text x="630" y="99" font-size="11.5" fill="#fff" text-anchor="middle">要先成功</text>
+<rect x="800" y="55" width="190" height="56" rx="10" fill="#b45309"/>
+<text x="895" y="80" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">其余 operand</text>
+<text x="895" y="99" font-size="11.5" fill="#fff" text-anchor="middle">设备插件、监控等</text>
+<line x1="170" y1="83" x2="248" y2="83" stroke="#475569" stroke-width="1.5" marker-end="url(#dgo2)"/>
+<line x1="460" y1="83" x2="538" y2="83" stroke="#475569" stroke-width="1.5" marker-end="url(#dgo2)"/>
+<line x1="720" y1="83" x2="798" y2="83" stroke="#475569" stroke-width="1.5" marker-end="url(#dgo2)"/>
+<line x1="300" y1="130" x2="300" y2="150" stroke="#b45309" stroke-width="1.5"/>
+<text x="312" y="166" font-size="12" fill="#b45309">内核模块初始化完，operand 才启动</text>
+<line x1="540" y1="120" x2="460" y2="120" stroke="#475569" stroke-width="1.5"/>
+<line x1="540" y1="112" x2="540" y2="128" stroke="#475569" stroke-width="1.5"/>
+<line x1="460" y1="112" x2="460" y2="128" stroke="#475569" stroke-width="1.5"/>
+<text x="500" y="145" font-size="12" fill="#475569" text-anchor="middle">两者成功之后</text>
+</svg></div>
+      <figcaption><b>读法：</b>箭头指向右侧，表示先决条件在前一步、后一步等它。NFD 排最前是据「依赖」一句的推断；「其余」原文指驱动与工具包之外的组件。</figcaption>
+    </figure>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>NFD 是依赖，默认它装</h3>
+        <p>NFD 在每个节点上是 Operator 的依赖；默认由它自动部署 NFD 的 master 与 worker，集群里已有 NFD 的，安装时必须关掉部署。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>其余组件等前面</h3>
+        <p>其余 operand 只有在 driver daemonset 与 toolkit pod 成功起来后才会起来；它们还会等内核模块初始化完成，这是 26.7.3 修好的行为。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>版本由组件矩阵给</h3>
+        <p>组件矩阵列出每个版本对应的 operand 与默认版本，发布说明也指向它。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>装完先看健康</h3>
+        <p>装上不等于能用：Helm 安装完成后，要先确认 Operator 健康，再跑工作负载。</p>
+      </div>
+    </div>
+    <p>顺序卡在驱动这一步，而驱动贴的是宿主机，约束也就从这里开始。</p>
+  </div>
+</section>
+<section class="sec">
+  <div class="wrap">
+    <p class="label">BINDING</p>
+    <h2>驱动以容器跑，但对宿主机有一串硬约束：同一 OS、限定的内核、预编译名单，Operator 换不掉这些</h2>
+    <p class="lead">驱动排在最前，可它落到的是宿主机。于是第一串条件落在你维护的节点上：OS 与内核得先满足，Operator 才装得下去。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>OS 要么统一，要么换对象</h3>
+        <p>用 ClusterPolicy 配驱动时，所有跑 GPU 负载的节点必须同一 OS 版本；改用 Driver CRD 才能在 CPU 与 GPU 节点间混用 OS。前者只支持全节点单一驱动类型与版本，后者才支持按节点多驱动、多 OS。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>官方给了 OS 与内核清单</h3>
+        <p>官方列了验证过的 OS 与平台。Ubuntu 22.04 LTS 上，驱动容器支持的内核限于 6.5、5.15 两个 LTS ESM 内核，6.8 仅限非预编译驱动容器（「限于」是对脚注的归纳）；还建议关掉 unattended-upgrades 的自动内核更新。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>预编译把范围换成稳定</h3>
+        <p>预编译驱动验证过的范围只限表里列出的 OS、内核与驱动；换来的是不必联网下载内核头文件、GCC 工具链或系统包。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>版本本身也有下限</h3>
+        <p>部分机型有最低版本，示例：RTX PRO 6000 Blackwell Server Edition 要 575.57.08 以上，HGX B200 要驱动容器 570.133.20 以上；RHCOS 10 的新装须在 cluster policy 里指定驱动仓库、镜像与版本。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">5</span>版本与镜像 tag 由规定给</h3>
+        <p>支持所有仍在活跃维护的数据中心生产驱动；RHEL 与 Rocky Linux 自 26.7.0 起按 OS 主版本构造常规驱动容器的镜像 tag，为 8、9、10 发带主版本 tag 的镜像。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">6</span>默认不替你升级</h3>
+        <p>默认值与上一版用同一驱动与 driver manager 容器版本，避免破坏性的驱动升级；要升，是你的决定。</p>
+      </div>
+    </div>
+    <p>这些条件全指向同一件事：节点状态由你负责。再往前一步，若宿主机上早就装了驱动，Operator 干脆退出。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">BOUNDARY</p>
+    <h2>边界画在容器化驱动上：预装的它不管，开关一关一台不装，检测到已有驱动就撤走</h2>
+    <p class="lead">上一节的条件都是给宿主机的。宿主机若已有驱动，这一段责任就整段交回你手里——官方把边界写在「只管容器化驱动」。</p>
+    <p>官方写明：Operator 只管理容器化驱动的生命周期，主机上预装的驱动不归它管。落到操作上，两边各有一组开关：</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>预装驱动与运行时，先关</h3>
+        <p>默认是 Operator 以容器部署驱动，预装驱动的系统要把 <code>driver.enabled</code> 设为 false；运行时可同理设 <code>toolkit.enabled=false</code>。带上 <code>driver.enabled=false</code> 的安装，使 Operator 不在任何节点装驱动。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>没关也不会硬装</h3>
+        <p>未显式关闭时，驱动 Pod 的 init 容器会检测到预装驱动，给节点打标，让驱动 Pod 终止且不再调度回该节点；Operator 转而去启动工具包等其它 Pod。节点 OS 里已有驱动时，该节点不跑驱动容器。</p>
+      </div>
+    </div>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 150" role="img" aria-label="四步先后：驱动的 init 容器启动，检测到宿主已有驱动，给节点打标并让驱动 Pod 终止不再调度回，Operator 转去起其它 Pod" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dgo3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="8" y="40" width="220" height="66" rx="9" fill="#4f46e5"/>
+<text x="118" y="68" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">驱动 Pod 的 init</text>
+<text x="118" y="88" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">容器启动</text>
+<rect x="268" y="40" width="220" height="66" rx="9" fill="#0d9488"/>
+<text x="378" y="68" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">检测到宿主</text>
+<text x="378" y="88" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">已装驱动</text>
+<rect x="528" y="40" width="220" height="66" rx="9" fill="#b45309"/>
+<text x="638" y="60" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">给节点打标，驱动 Pod</text>
+<text x="638" y="79" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">终止且不再调度回</text>
+<rect x="788" y="40" width="204" height="66" rx="9" fill="#475569"/>
+<text x="890" y="68" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">Operator 转去</text>
+<text x="890" y="88" font-size="12.5" font-weight="700" fill="#fff" text-anchor="middle">起其它 Pod</text>
+<line x1="228" y1="73" x2="266" y2="73" stroke="#475569" stroke-width="1.5" marker-end="url(#dgo3)"/>
+<line x1="488" y1="73" x2="526" y2="73" stroke="#475569" stroke-width="1.5" marker-end="url(#dgo3)"/>
+<line x1="748" y1="73" x2="786" y2="73" stroke="#475569" stroke-width="1.5" marker-end="url(#dgo3)"/>
+</svg></div>
+      <figcaption><b>读法：</b>箭头从左到右是先后发生。走到第三步，驱动 Pod 就退出这个节点，接手的仍是 Operator，只是它换成了起别的组件。</figcaption>
+    </figure>
+    <p>另有一个预装场景是官方点名要按此走的：跑 NVIDIA Base OS 的 DGX 系统，驱动与工具包预装，安装前要把默认运行时设为 nvidia。</p>
+    <p>边界清楚后，接管回来的是什么代价，下一节。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">COST</p>
+    <h2>接管要拿特权与收紧的条件来换：特权容器、管理员独占的命名空间、同一 OS 的节点、联网取内核头文件</h2>
+    <p class="lead">上面每一段「Operator 替你做了」，在宿主机的账上都记着一笔。这笔账决定了谁能碰这个命名空间、节点要满足什么。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>要特权</h3>
+        <p>驱动容器与工具包等 operand 需要 privileged、hostPID、hostIPC，用来访问主机文件系统与 GPU 等硬件、重启 containerd 之类的服务、加载和卸载内核模块。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>命名空间只归管理员</h3>
+        <p>只有集群管理员需要访问或管理 Operator 命名空间；官方建议定好安全策略，挡住其他用户。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>节点条件被收紧</h3>
+        <p>ClusterPolicy 驱动要求全节点同一 OS，内核还要落在受支持的范围里，并关掉自动内核更新——这些都得你维持。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>驱动容器要联网</h3>
+        <p>常规驱动容器要在节点上联网取内核头文件、GCC 与系统包才能编出模块；预编译能免掉这一步，代价是支持的 OS、内核与驱动被收窄到名单内。</p>
+      </div>
+    </div>
+    <p>代价清单列完，怎么在这些条件之间挑，是最后一节。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2>怎么挑：看这段责任你愿意放到哪边，也看节点能不能满足它的条件</h2>
+    <p class="lead">下表是按前文机制推出的倾向，不是定论；每一行的「因为」都回指前面的约束或边界。</p>
+    <table class="tbl">
+      <thead><tr><th>你的情况</th><th>倾向</th><th>因为</th></tr></thead>
+      <tbody>
+        <tr><td>节点 OS 版本统一，能照官方清单维护</td><td>让 Operator 管驱动容器</td><td>同 OS 是 ClusterPolicy 驱动的前提，统一才成立，省掉逐台装</td></tr>
+        <tr><td>节点 OS 混杂，或要按节点分驱动</td><td>用 Driver CRD，或自行装</td><td>只有 Driver CRD 支持按节点多驱动、多 OS</td></tr>
+        <tr><td>镜像里已带驱动（Base OS、DGX）</td><td>设 <code>driver.enabled=false</code>，先把默认运行时设为 nvidia</td><td>预装驱动不归 Operator 管，强装会撞车</td></tr>
+        <tr><td>节点不能联网取内核头文件</td><td>用预编译驱动，先对名单</td><td>预编译免联网，但 OS、内核、驱动都限定在表内</td></tr>
+        <tr><td>只要自动打标签与监控，驱动自己来</td><td>关掉驱动开关，保留其余组件</td><td>开关只挡驱动安装，其余 operand 照常</td></tr>
+        <tr><td>刚装完</td><td>先确认 Operator 健康，再跑负载</td><td>官方要求装完先确认健康</td></tr>
+      </tbody>
+    </table>
+    <p>决定之前先问四件事：OS 能不能统一？驱动由谁升级、多久一次？节点能不能联网？谁有权碰 Operator 命名空间？</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-11-30 取用：NVIDIA GPU Operator 文档取 26.7 版（当前补丁 v26.7.3）。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/26.7/overview.html">《Overview》</a>：Operator 借 operator 框架自动化管理供给 GPU 所需的全部 NVIDIA 软件组件，并列出了清单；配置与管理这类节点需要配置多个软件组件，困难且易错。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/26.7/getting-started.html">《Installing the NVIDIA GPU Operator》</a>：默认安装会在每台 GPU 工作节点上部署驱动、工具包、设备插件、DCGM Exporter 与 MIG Manager；NFD 是每个节点的依赖且默认由 Operator 部署、已有 NFD 须关闭部署；ClusterPolicy 驱动须同一 OS、Driver CRD 可混用；<code>driver.enabled</code> 与 <code>toolkit.enabled</code> 的预装场景、init 容器检测、DGX 先设运行时、装完先确认健康。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/26.7/troubleshooting.html">《Troubleshooting》</a>：其余 operand 只有在 driver daemonset 与 toolkit pod 成功起来后才会起来；默认驱动 daemonset 运行时需联网取 deb/rpm 包。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/26.7/release-notes.html">《Release Notes》</a>：operand 会等内核模块初始化完再启动；26.7.3 更新了工具包与设备插件版本；默认沿用上一版驱动以防破坏性升级；RHCOS 10 新装须在 cluster policy 指定驱动仓库、镜像与版本。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/26.7/platform-support.html">《Platform Support》</a>：组件矩阵；受支持 OS 清单；Ubuntu 22.04 LTS 的 LTS ESM 内核限定与关自动内核更新；预编译驱动的验证范围；RHEL/Rocky 的主版本 tag 规则；机型最低驱动版本；支持活跃维护的生产驱动；默认装 open 内核模块驱动。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/26.7/security.html">《Security》</a>：特权用于访问主机文件系统与硬件、重启 containerd、装卸内核模块；命名空间只应管理员访问。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/26.7/precompiled-drivers.html">《Precompiled Driver Containers》</a>：预编译范围限定在表列 OS、内核与驱动；预编译不需联网取内核头文件、GCC 或系统包。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/26.7/nvidia-driver-configuration.html">《NVIDIA Driver Configuration》</a>：ClusterPolicy 只支持全节点单一驱动类型与版本、不支持多 OS，Driver CRD 才支持按节点多驱动与多 OS；节点 OS 已有驱动时不跑驱动容器。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/26.7/gpu-driver-upgrades.html">《GPU Driver Upgrades》</a>：Operator 只管理容器化驱动的生命周期，主机预装驱动不管。</li>
+        <li>组件精确启动顺序没有官方顺序表；这里的先后是按依赖句编排，「NFD 排在最前」是据依赖一句的推断。</li>
+        <li>各组件的作用只写清单原文带的那一句；工具包与设备插件的内部流程见各自页面，这里不展开。</li>
+        <li>安装命令的细节不覆盖；「一批新机器」为示例假设；机型最低驱动版本与 tag 规则只例示规定，不是推荐值。</li>
+        <li>「限于」是对 Ubuntu 内核脚注的归纳，「一并装配」是对「配置多个组件困难且易错」的概括。</li>
+        <li>GPUDirect RDMA 的显存登记见<a href="note-gdr.html">GPUDirect RDMA</a>，节点打标签的机制见<a href="note-nfd.html">节点标签</a>。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
+

@@ -80,6 +80,8 @@ PAGES = {
                         'device plugin 的整数计数缺什么，DRA 的申领与设备类、驱动报告的资源切片各是什么，官方对它与 device plugin 的关系说了什么'),
     'note-nfd':    Page('节点标签从哪来：检测与改标签分两个组件做，Pod 才能按标签选中节点', 'leaf', '02-accelerator', 'discover',
                         '谁检测节点上的硬件特征、谁把它改成节点标签、内置标签怎么命名、多久更新一次，以及 Pod 怎样按标签选中节点'),
+    'note-gpu-operator': Page('GPU Operator 的编排：一套组件由谁装、按什么先后，责任划到哪条线', 'leaf', '02-accelerator', 'driver',
+                        'Operator 装了哪些组件、按什么依赖顺序起来，驱动受哪些 OS 与内核约束，以及哪一段责任留给你自己'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
                         '这一页不存在：链接可能写错，或这一页还没写。'),
 }
