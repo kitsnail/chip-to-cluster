@@ -288,7 +288,7 @@ footer code{font-size:12.5px}
   </div>
   <div class="trunk">
     <h3><a href="02-accelerator.html">加速器与设备接入：设备进到 Pod，可以分成七道缺口来看</a></h3>
-    <p class="tree-meta">7 个枝 · 4 篇知识点</p>
+    <p class="tree-meta">7 个枝 · 5 篇知识点</p>
     <ul class="branches">
       <li><a href="02-accelerator.html#discover">节点上有什么设备，Pod 怎么选中它</a>
         <ul class="leaves">
@@ -313,6 +313,9 @@ footer code{font-size:12.5px}
       <li><a href="02-accelerator.html#topo">分到的设备与 CPU 对不对齐</a>
       </li>
       <li><a href="02-accelerator.html#runtime">设备怎么放进容器（CDI）</a>
+        <ul class="leaves">
+          <li><a href="note-cdi.html">运行时只拿到一个设备名，靠一份描述文件把它换成容器里的节点与挂载</a><span class="blurb">设备描述文件里有哪些必填项、能改容器配置的哪些地方，名字经哪几段字段送到运行时，以及运行时不走 CDI 时回退成什么</span></li>
+        </ul>
       </li>
       <li><a href="02-accelerator.html#share">一块设备几个任务用</a>
       </li>

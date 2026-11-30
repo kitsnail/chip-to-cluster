@@ -1,0 +1,221 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念</p>
+    <h1>运行时只拿到一个设备名，靠一份描述文件把它换成容器里的节点与挂载</h1>
+    <p class="sub">读完这一页，你能说清三件事：描述文件里写什么；名字经哪几段送到运行时；运行时不走这条路时，剩下的回退是什么样。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>分配只交出一个设备名；运行时按名字读一份写清改什么的文件，把里面的设备节点、挂载与环境变量合进容器配置；运行时不认这条路时，插件改把这些直接交过去。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次，这里只给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">CDI</span>容器设备接口</h3>
+        <p>让容器运行时支持第三方设备的规范：设备要改容器配置的哪些地方，写成一份文件交给运行时，不用厂商给每种运行时各写一套。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">fully-qualified name</span>全限定设备名</h3>
+        <p>形如 <code>vendor.com/class=unique_name</code>，由厂商 ID、设备类与一个唯一名三段构成；运行时按它去查文件。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">CDI file</span>CDI 文件</h3>
+        <p>按设备名索引的 JSON 或 YAML，放在 spec 目录里（默认 <code>/etc/cdi</code>、<code>/var/run/cdi</code>，可因运行时配置而异）。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">OCI spec</span>容器配置</h3>
+        <p>运行时创建容器前生成的那份定义；文件里的编辑改的就是它，改完才拿去建容器。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">containerEdits</span>容器编辑</h3>
+        <p>文件里「要对容器配置改哪些地方」的字段，分设备级与容器级，合并条件不同。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">CRI</span>容器运行时接口</h3>
+        <p>kubelet 与运行时之间的接口；设备名要经它的字段送到运行时一侧。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>分配交回的是名字，容器里要的却是动作，中间缺一份文件和一条通道</h2>
+    <p class="lead">设想一个 Pod 申请 1 块 GPU（示例假设）。插件在 Allocate 里做完了准备，返回的是一串全限定设备名，kubelet 把它交给运行时。可容器里得有能打开的 <code>/dev</code> 节点、要挂进去的驱动库、要设的环境变量。名字本身打不开任何东西。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 330" role="img" aria-label="一条链：设备插件返回的响应经 kubelet 交给运行时，运行时再按名字去 CDI 文件取内容，然后改容器配置；另有一条虚线是不读文件的回退，把节点、挂载、变量随响应直接带到容器配置" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dc1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker><marker id="dc2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#b45309"/></marker></defs>
+<rect x="20" y="56" width="210" height="72" rx="10" fill="#4f46e5"/>
+<text x="125" y="84" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">插件 · AllocateResponse</text>
+<text x="125" y="105" font-size="12" fill="#fff" text-anchor="middle">cdi_devices 与 annotations</text>
+<rect x="280" y="56" width="150" height="72" rx="10" fill="#475569"/>
+<text x="355" y="97" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">kubelet</text>
+<rect x="480" y="56" width="150" height="72" rx="10" fill="#0d9488"/>
+<text x="555" y="97" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">容器运行时</text>
+<rect x="680" y="56" width="290" height="72" rx="10" fill="#b45309"/>
+<text x="825" y="84" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">容器配置（OCI spec）</text>
+<text x="825" y="105" font-size="12" fill="#fff" text-anchor="middle">设备节点 · 挂载 · 环境变量</text>
+
+<line x1="232" y1="92" x2="276" y2="92" stroke="#475569" stroke-width="1.8" marker-end="url(#dc1)"/>
+<line x1="432" y1="92" x2="476" y2="92" stroke="#475569" stroke-width="1.8" marker-end="url(#dc1)"/>
+<line x1="632" y1="92" x2="676" y2="92" stroke="#475569" stroke-width="1.8" marker-end="url(#dc1)"/>
+
+<rect x="455" y="210" width="200" height="60" rx="10" fill="#fff" stroke="#0d9488" stroke-width="1.8"/>
+<text x="555" y="236" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">CDI 文件</text>
+<text x="555" y="256" font-size="12" fill="#475569" text-anchor="middle">按设备名索引，放在 spec 目录</text>
+<line x1="555" y1="208" x2="555" y2="132" stroke="#0d9488" stroke-width="1.8" marker-end="url(#dc1)"/>
+<text x="600" y="176" font-size="12" fill="#0d9488">按名查找</text>
+
+<polyline points="125,132 125,295 825,295 825,132" fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#dc2)"/>
+<text x="475" y="287" font-size="12" fill="#b45309" text-anchor="middle">回退：envs / mounts / devices 随同一个响应直接带出，不读文件</text>
+</svg></div>
+      <figcaption><b>读法：</b>实线是 CDI 路径，箭头是数据传递方向：响应里的设备名经 kubelet 交给运行时，运行时先按名字在目录里找到文件，再拿文件内容改容器配置。虚线是回退，跳过文件，把同一响应里的节点、挂载、变量直接带到容器配置。</figcaption>
+    </figure>
+    <p>所以名字要变成动作，缺的是两样：一份按名字放好、写清改什么的文件，和一条把名字送进运行时的通道。先看文件里规定哪些字段。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">FILE</p>
+    <h2>文件是一张按名字编写的修改清单，分设备级与容器级</h2>
+    <p class="lead">接上一步：名字背后必须有一份文件，文件里写的就是这个名字对应要改什么。顶层规定身份，<code>containerEdits</code> 才规定动作，而动作的合并条件按层级不同。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th>字段</th><th>写什么</th></tr></thead>
+      <tbody>
+        <tr><td><code>cdiVersion</code></td><td>必填，语义化版本，标明文件按哪版规范写</td></tr>
+        <tr><td><code>kind</code></td><td>必填，设备厂商标签，形如 <code>vendor.com/class</code>；前缀须是 DNS 子域，总长不超过 253 字符</td></tr>
+        <tr><td><code>devices</code></td><td>至少一条；每条有 <code>name</code>，起止须是字母或数字，数字开头自 v0.5.0 起才允许</td></tr>
+        <tr><td>设备级 <code>containerEdits</code></td><td>只在请求这一条设备时合并进容器配置</td></tr>
+        <tr><td>容器级 <code>containerEdits</code></td><td>请求 <code>devices</code> 里任一条时就合并，不区分哪一条</td></tr>
+        <tr><td><code>env</code>、<code>deviceNodes</code>、<code>mounts</code>、<code>hooks</code></td><td>分别设环境变量、挂设备节点、挂宿主路径、跑钩子</td></tr>
+        <tr><td><code>additionalGids</code>、<code>intelRdt</code>、<code>netDevices</code></td><td>分别加附加组 ID、设 resctrl 参数、把宿主网络接口移进容器</td></tr>
+      </tbody>
+    </table>
+    <p class="lead">一份文件落到名字上，大致是这样（值取自规范的定义与示例，当作示例假设）：</p>
+    <pre><code>{
+  "cdiVersion": "1.1.0",
+  "kind": "vendor.com/device",
+  "devices": [
+    {
+      "name": "myDevice",
+      "containerEdits": {
+        "deviceNodes": [
+          { "path": "/dev/card1", "hostPath": "/vendor/dev/card1", "type": "c" }
+        ]
+      }
+    }
+  ],
+  "containerEdits": {
+    "env": ["FOO=VALID_SPEC"],
+    "mounts": [
+      { "hostPath": "/usr/lib/libVendor.so.0", "containerPath": "/usr/lib/libVendor.so.0" }
+    ]
+  }
+}</code></pre>
+    <p>设备级的节点只在请求 <code>myDevice</code> 时出现；<code>env</code> 与库挂载写在容器级，请求这个文件里任何一条设备都会带上。名字只是键，真正的内容全长在文件里。可运行时怎么知道该读哪一份？</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">DELIVER</p>
+    <h2>名字分三段走：插件写进响应，kubelet 转交，CRI 字段送达运行时</h2>
+    <p class="lead">文件在磁盘上按名字索引，所以要送的不是文件，而是名字。这一段就是名字的传递路线，每一段都有对应的字段。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>插件写进响应</h3>
+        <p>AllocateResponse 的 ContainerAllocateResponse 里有 <code>cdi_devices</code>，元素是全限定名；另有 <code>annotations</code>，注明是要交给运行时的注解。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>kubelet 转交</h3>
+        <p>容器创建期间，kubelet 把响应里这些访问设备所需的信息交给容器运行时。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>走 CRI 字段</h3>
+        <p>交给运行时的容器配置里有 <code>CDI_devices</code> 字段；设备名也可以走容器注解。官方只点名 CRI-O 与 containerd 用这两种途径，命令行工具用 <code>--device</code> 参数。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>运行时按名找文件</h3>
+        <p>运行时按名字到 spec 目录里找对应文件，用文件内容更新容器配置。kind 或设备不存在，规范要求运行时把错误报出来。</p>
+      </div>
+    </div>
+    <p>kubelet 这一侧的开关是特性门控 <code>DevicePluginCDIDevices</code>，kubelet 与 kube-apiserver 都要开；它自 v1.28 为 alpha、v1.29 为 beta、v1.31 GA，在 v1.37 已默认开启，新集群不用手动设。</p>
+    <p>三段都对上，运行时才动得了容器配置。可运行时未必开着这条路。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">FALLBACK</p>
+    <h2>不走 CDI 时，同一个响应本来就能直接带节点、挂载与变量</h2>
+    <p class="lead">上面是名字加文件的路。回退不另加机制，只把同一个响应的其他字段用起来。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th>在哪一层</th><th>回退怎么做</th></tr></thead>
+      <tbody>
+        <tr><td>响应</td><td><code>envs</code>、<code>mounts</code>、<code>devices</code> 三个字段分别直接带环境变量、挂载与设备节点；这几个字段与 <code>cdi_devices</code> 并列，不依赖读文件</td></tr>
+        <tr><td>运行时</td><td>CDI 是运行时的配置项：containerd v1.7 的 <code>enable_cdi</code> 默认 false，v2.2 默认 true；CRI-O 默认开启</td></tr>
+        <tr><td>GPU Operator</td><td>把 cluster policy 的 <code>cdi.enabled</code> 置 false，退回遗留的 NVIDIA Container Toolkit 栈；那条栈由 nvidia 容器运行时注入，要 nvidia 运行时类</td></tr>
+      </tbody>
+    </table>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">CDI</span>换来的与麻烦的</h3>
+        <p>换来一份文件对所有支持 CDI 的运行时通用，厂商少见几套插件；麻烦在运行时得支持、kubelet 得开门控、名字与文件必须对得上，对不上运行时应当报错。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">直接注入</span>换来的与麻烦的</h3>
+        <p>换来到处能跑，旧运行时、旧 kubelet 都不挑；麻烦又回到每家厂商按运行时各写一套，规则散在插件里，容器里少了什么不易从一处核对。</p>
+      </div>
+    </div>
+    <p>两条路各有代价，挑哪条先看运行时与集群的版本。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2>先查运行时开没开，再决定是写文件还是写字段</h2>
+    <p class="lead">下表是按前文机制推出的倾向，不是定论；每一行的「因为」回指前面的段。</p>
+    <table class="tbl">
+      <thead><tr><th>你的情况</th><th>倾向</th><th>因为</th></tr></thead>
+      <tbody>
+        <tr><td>运行时是旧版 containerd，或不确定开没开 CDI</td><td>先查 <code>enable_cdi</code> 与 spec 目录配置</td><td>v1.7 默认关；名字送进了运行时，开关没开也读不到文件</td></tr>
+        <tr><td>厂商要维护一套设备描述给多种运行时</td><td>写 CDI 文件，插件只返回名字</td><td>一份文件走 CRI 字段与注解两条通道，不用按运行时各写</td></tr>
+        <tr><td>kubelet 低于 v1.31 且门控关着</td><td>直接回 <code>envs</code>、<code>mounts</code>、<code>devices</code></td><td>门控不开，kubelet 不处理 CDI 名，名字到不了运行时</td></tr>
+      </tbody>
+    </table>
+    <p>选之前最该问的是：运行时版本支不支持、门控开没开、这份描述有没有人维护。设备申请与分配本身见<a href="note-device-plugin.html">设备插件页</a>，设备进到 Pod 的上下文见<a href="02-accelerator.html#runtime">加速器与设备接入</a>。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-11-30 取用：CDI 规范取 spec v1.1.0（仓库 tag v1.1.2）；Kubernetes 取 v1.37；containerd 取 v1.7.30 与 v2.2.0；NVIDIA GPU Operator 文档取 latest 版面（CDI 默认启用的说明限 v25.10.0 起）。</li>
+        <li><a href="https://raw.githubusercontent.com/cncf-tags/container-device-interface/v1.1.2/SPEC.md">《Container Device Interface Specification》</a>：支撑文件的必填字段与取值规则、两级 containerEdits 的合并条件与可编辑项，以及运行时对不存在的 kind 或设备报错。</li>
+        <li><a href="https://raw.githubusercontent.com/cncf-tags/container-device-interface/v1.1.2/README.md">《CDI README》</a>：支撑全限定名的构成、设备名经 CRI 字段或容器注解送达、默认 spec 目录可因运行时配置而异、CRI-O 默认开启，以及 CDI 只负责设备感知。</li>
+        <li><a href="https://raw.githubusercontent.com/cncf-tags/container-device-interface/v1.1.2/schema/schema.json">《CDI JSON Schema》</a>与<a href="https://raw.githubusercontent.com/cncf-tags/container-device-interface/v1.1.2/schema/defs.json">《CDI Schema 定义》</a>：支撑顶层必填项与各字段的机器可读定义。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/">《Device Plugins》</a>：支撑 AllocateResponse 的修改项含全限定 CDI 设备名、kubelet 把信息交给运行时，以及 DevicePluginCDIDevices 门控的门槛与版本进程。</li>
+        <li><a href="https://raw.githubusercontent.com/kubernetes/kubernetes/v1.37.0/staging/src/k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1/api.proto">《device plugin v1beta1 API》</a>：支撑 <code>cdi_devices</code> 与 <code>annotations</code> 字段，以及并列的 <code>envs</code>、<code>mounts</code>、<code>devices</code> 三个回退字段。</li>
+        <li><a href="https://raw.githubusercontent.com/kubernetes/kubernetes/v1.37.0/staging/src/k8s.io/cri-api/pkg/apis/runtime/v1/api.proto">《CRI API》</a>：支撑交给运行时的容器配置里有 <code>CDI_devices</code> 字段。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/cdi.html">《CDI and NRI Support》</a>：支撑关闭 CDI 回到遗留工具包栈、旧版本由 nvidia 容器运行时注入、启用后不再需要 nvidia 运行时类，以及标准负载升级无需改配置。</li>
+        <li><a href="https://raw.githubusercontent.com/containerd/containerd/v1.7.30/docs/cri/config.md">《containerd v1.7 配置》</a>与<a href="https://raw.githubusercontent.com/containerd/containerd/v2.2.0/docs/cri/config.md">《containerd v2.2 配置》</a>：支撑 <code>enable_cdi</code> 在两版里默认值相反。</li>
+        <li>官方没写：运行时忽略 CDI 字段而照常建容器时，容器里实际是什么样；<code>enable_cdi = false</code> 时收到 CDI 名是报错还是静默忽略；kubelet 怎样把 <code>cdi_devices</code> 映射成 CRI 的 <code>CDI_devices</code>；多个编辑之间的合并顺序。</li>
+        <li>规范正文把设备级 <code>containerEdits</code> 标为可选，同版 schema 却把它列为设备必填；页面按正文写，不展开这处不一致。<code>netDevices</code> 的说明出自规范里的示例注释。</li>
+        <li>官方把 CDI 名与设备节点、环境变量、挂载并列；「这就是回退路径」是本站的归类。回退到 nvidia 运行时类也是按「旧版本由 nvidia 容器运行时注入」与「启用后不再需要」两句反推，页面没有官方直述。</li>
+        <li>设备节点、挂载与环境变量本身怎么产生，见<a href="note-device-plugin.html">设备插件页</a>；本页从 Allocate 的输出接起，不写申请与分配流程。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
