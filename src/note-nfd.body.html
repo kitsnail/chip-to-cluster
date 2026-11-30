@@ -309,14 +309,15 @@
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/get-started/introduction.html">《Introduction》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
-        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/get-started/quick-start.html">《Quick start》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
-        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/nfd-worker.html">《NFD-Worker》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
-        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/nfd-master.html">《NFD-Master》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
-        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/customization-guide.html">《Customization guide》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
-        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/reference/worker-configuration-reference.html">《Worker configuration reference》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
-        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/">《Assigning Pods to Nodes》</a>，Kubernetes 文档，2026-11-30 取用</li>
-        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/">《Taints and Tolerations》</a>，Kubernetes 文档，2026-11-30 取用</li>
+        <li>以下资料均为 2026-11-30 取用：NFD 文档取 stable 版（页头 v0.20.1），Kubernetes 文档取当日页面。</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/get-started/introduction.html">《Introduction》</a>：NFD 检测什么、由哪几个组件构成、特征源怎么分、内置标签怎么命名，以及兼容的 Kubernetes 版本。</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/get-started/quick-start.html">《Quick start》</a>：示例里 Pod 的 nodeSelector 写了一个 NFD 标签；这些步骤部署的是 v0.20.1。</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/nfd-worker.html">《NFD-Worker》</a>：nfd-worker 负责检测并发布 NodeFeature，优先以 DaemonSet 运行；以 DaemonSet 运行时默认每 60 秒重新检测。</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/nfd-master.html">《NFD-Master》</a>：nfd-master 负责连接 API server、监听 NodeFeature 并改节点标签，以 Deployment 运行、默认优先放在 master 节点；官方写它依据请求修改节点的标签、污点与扩展资源。</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/customization-guide.html">《Customization guide》</a>：官方示例里，特征变化后标签最多延迟一个 sleep-interval（默认 1 分钟）才出现或消失；特征文件可以让 NFD 之外的 Pod（如 device plugin）检测特征。</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/reference/worker-configuration-reference.html">《Worker configuration reference》</a>：<code>core.sleepInterval</code> 的含义与默认值 60 秒。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/">《Assigning Pods to Nodes》</a>：节点和其他对象一样带标签；nodeSelector 的含义是 Pod 只会被调度到具备所列每一个标签的节点。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/">《Taints and Tolerations》</a>：污点的作用是让节点排斥一组 Pod。</li>
         <li>官方没写：标签与 device plugin 的分工；标签更新是否实时；以 DaemonSet 之外方式运行 nfd-worker 时的周期。</li>
         <li>本站归纳：缺口链「检测、打标签、更新、使用」的先后，是本站的讲述顺序，官方没有这个划分。</li>
         <li>示例标签 feature.node.kubernetes.io/cpu-cpuid.AESNI 与示例场景均为示例，不列标签清单。</li>
