@@ -292,7 +292,7 @@ footer code{font-size:12.5px}
   </div>
   <div class="trunk">
     <h3><a href="02-accelerator.html">加速器与设备接入：设备进到 Pod，可以分成七道缺口来看</a></h3>
-    <p class="tree-meta">7 个枝 · 6 篇知识点</p>
+    <p class="tree-meta">7 个枝 · 7 篇知识点</p>
     <ul class="branches">
       <li><a href="02-accelerator.html#discover">节点上有什么设备，Pod 怎么选中它</a>
         <ul class="leaves">
@@ -315,6 +315,9 @@ footer code{font-size:12.5px}
         </ul>
       </li>
       <li><a href="02-accelerator.html#topo">分到的设备与 CPU 对不对齐</a>
+        <ul class="leaves">
+          <li><a href="note-topology-alignment.html">CPU、内存与设备落在同一个 NUMA 节点：kubelet 在放行那一刻做对齐</a><span class="blurb">三方上报的 NUMA 提示怎么被策略运算收成一个、策略在哪一层拒绝 Pod、对齐之后还剩哪些问题解决不了</span></li>
+        </ul>
       </li>
       <li><a href="02-accelerator.html#runtime">设备怎么放进容器（CDI）</a>
         <ul class="leaves">

@@ -1,0 +1,303 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念 · 选型</p>
+    <h1>CPU、内存与设备落在同一个 NUMA 节点：kubelet 在放行那一刻做对齐</h1>
+    <p class="sub">读完这一页，你能说清三件事：三方各自的 NUMA 提示长什么样、怎么被收成策略判定的那一个；四种策略各自在两处两层上做什么——scope 与 policy、策略与策略选项；以及这套对齐管不了哪几件事。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>对齐不发生在调度器，也不发生在设备分下来的那一刻，而是 kubelet 在放行 Pod 时的一次裁决：CPU、内存与设备三方各交出一份可用的 NUMA 节点提示——CPU 与设备侧是一段位掩码，内存侧是提示生成协议产出的亲和提示；这些提示被收敛到该策略判定的那一个，再按策略放过、记录或拒绝，而策略只决定这个提示够不够格，改变不了三方能给出的范围。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次，这里只给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">affinity</span>NUMA 亲和</h3>
+        <p>一个 Pod 的 CPU、内存与设备尽量落在同一个 NUMA 节点上的性质；本页说的「对齐」，就是在放行前检查它够不够。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">hint</span>提示</h3>
+        <p>每个资源管理者算出的、对这次 Pod 而言可接受的 NUMA 节点集合，另带一个首选分配指示。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">bitmask</span>位掩码</h3>
+        <p>提示的编码方式：每一位对应一个 NUMA 节点，置位即表示该节点可用。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">provider</span>提示提供者</h3>
+        <p>向 Topology Manager 交出提示的组件；本话题里就是 CPU Manager 与 Device Manager。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">policy</span>策略</h3>
+        <p>拿到提示后如何裁决，取值 none、best-effort、restricted、single-numa-node，由 <code>--topology-manager-policy</code> 设。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">scope</span>范围</h3>
+        <p>对齐的粒度：container（默认，逐容器各算一次）或 pod（把整个 Pod 当一个整体）。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>三方各挑各的资源，多 NUMA 的机器上就可能挑到不同的节点</h2>
+    <p class="lead">设想一台有 N 个 NUMA 节点的机器（示例假设），一个 Pod 申请了整数个 CPU 和若干设备。这些资源在物理上是三个来源：CPU 由 CPU Manager 挑，内存由 Memory Manager 挑，设备先由设备插件上报、再由 Device Manager 挑。要让它们对齐，本来就得三方一起定；而在这套收口出现之前，CPU Manager 与 Device Manager 是各自独立做分配决策的——在一台多 socket 的机器上，CPU 与设备就落在不同的 NUMA 节点，数据过一次片间互连，延迟就多一截。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 320" role="img" aria-label="同一台机器上的四个 NUMA 节点排成四列，三个资源来源各挑到一列：CPU 落在节点 0、内存落在节点 1、设备落在节点 2，三方分别落在三个不同节点上，没有对齐" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<text x="40" y="46" font-size="13" font-weight="700" fill="#334155">资源来源</text>
+<text x="430" y="46" font-size="13" font-weight="700" fill="#334155">同一台机器上的 NUMA 节点</text>
+<line x1="150" y1="58" x2="980" y2="58" stroke="#e2e8f0"/>
+<line x1="300" y1="58" x2="300" y2="300" stroke="#e2e8f0"/>
+<text x="375" y="86" font-size="12" fill="#64748b" text-anchor="middle">节点 0</text>
+<text x="535" y="86" font-size="12" fill="#64748b" text-anchor="middle">节点 1</text>
+<text x="695" y="86" font-size="12" fill="#64748b" text-anchor="middle">节点 2</text>
+<text x="855" y="86" font-size="12" fill="#64748b" text-anchor="middle">节点 3</text>
+<line x1="300" y1="98" x2="980" y2="98" stroke="#e2e8f0"/>
+
+<text x="280" y="138" font-size="13" fill="#475569" text-anchor="end">CPU Manager</text>
+<rect x="316" y="118" width="118" height="30" rx="8" fill="#4f46e5"/>
+<text x="375" y="138" font-size="12" fill="#fff" text-anchor="middle">CPU</text>
+
+<text x="280" y="202" font-size="13" fill="#475569" text-anchor="end">Memory Manager</text>
+<rect x="476" y="182" width="118" height="30" rx="8" fill="#0d9488"/>
+<text x="535" y="202" font-size="12" fill="#fff" text-anchor="middle">内存</text>
+
+<text x="280" y="266" font-size="13" fill="#475569" text-anchor="end">Device Manager</text>
+<rect x="636" y="246" width="118" height="30" rx="8" fill="#b45309"/>
+<text x="695" y="266" font-size="12" fill="#fff" text-anchor="middle">设备</text>
+
+<line x1="836" y1="118" x2="836" y2="276" stroke="#cbd5e1" stroke-width="1.4" stroke-dasharray="5 5"/>
+<text x="836" y="300" font-size="11.5" fill="#94a3b8" text-anchor="middle">空着</text>
+</svg></div>
+      <figcaption><b>读法：</b>列是机器上的 NUMA 节点，行是三个资源来源；色块是这次那个来源把资源挑到了哪一列。举例（示例假设）：CPU 挑在节点 0、内存挑在节点 1、设备挑在节点 2，三方分别落在三个不同节点上，谁也没和谁对齐。</figcaption>
+    </figure>
+    <p>缺口很清楚：三方各自决策，没有一个地方在放行前替它们把结果收拢。下一节就看 kubelet 里那个收口点长什么样。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">MECHANISM</p>
+    <h2>对齐只发生在放行那一刻：三方把提示交给一个收口点，由策略判定后放行或拒绝</h2>
+    <p class="lead">那个收口点就是 Topology Manager。它是 kubelet 的组件，定位上是这组资源管理者的事实来源，让别的组件能据此做出按拓扑对齐的分配选择；CPU Manager、Memory Manager、Device Manager 都是「向它协商」的一方。它提供一个接口，被称为提示提供者的组件向它发送并接收拓扑信息——提示提供者正是 CPU Manager 与 Device Manager，内存侧则由 Memory Manager 用一套提示生成协议把 NUMA 亲和提示交上来。只要所选策略不是 none，它就会去索取这些提示。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 340" role="img" aria-label="三行是 CPU、内存、设备三方各自算出的提示，按 NUMA 节点逐位排开；箭头指向 Topology Manager，它把提示收敛到该策略判定的那一个，再裁决：够格放行、不够格拒绝" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="ta2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker>
+<marker id="ta3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0d9488"/></marker>
+<marker id="ta4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#b45309"/></marker></defs>
+<text x="40" y="42" font-size="13" font-weight="700" fill="#334155">三方各自算出的提示</text>
+<text x="170" y="72" font-size="11.5" fill="#64748b" text-anchor="middle">节点 0</text>
+<text x="214" y="72" font-size="11.5" fill="#64748b" text-anchor="middle">1</text>
+<text x="258" y="72" font-size="11.5" fill="#64748b" text-anchor="middle">2</text>
+<text x="302" y="72" font-size="11.5" fill="#64748b" text-anchor="middle">3</text>
+
+<text x="138" y="106" font-size="13" fill="#475569" text-anchor="end">CPU</text>
+<rect x="150" y="88" width="40" height="26" rx="4" fill="#4f46e5"/><text x="170" y="106" font-size="12" fill="#fff" text-anchor="middle">1</text>
+<rect x="194" y="88" width="40" height="26" rx="4" fill="#4f46e5"/><text x="214" y="106" font-size="12" fill="#fff" text-anchor="middle">1</text>
+<rect x="238" y="88" width="40" height="26" rx="4" fill="#fff" stroke="#cbd5e1"/><text x="258" y="106" font-size="12" fill="#94a3b8" text-anchor="middle">0</text>
+<rect x="282" y="88" width="40" height="26" rx="4" fill="#fff" stroke="#cbd5e1"/><text x="302" y="106" font-size="12" fill="#94a3b8" text-anchor="middle">0</text>
+
+<text x="138" y="146" font-size="13" fill="#475569" text-anchor="end">内存</text>
+<rect x="150" y="128" width="40" height="26" rx="4" fill="#fff" stroke="#cbd5e1"/><text x="170" y="146" font-size="12" fill="#94a3b8" text-anchor="middle">0</text>
+<rect x="194" y="128" width="40" height="26" rx="4" fill="#4f46e5"/><text x="214" y="146" font-size="12" fill="#fff" text-anchor="middle">1</text>
+<rect x="238" y="128" width="40" height="26" rx="4" fill="#4f46e5"/><text x="258" y="146" font-size="12" fill="#fff" text-anchor="middle">1</text>
+<rect x="282" y="128" width="40" height="26" rx="4" fill="#fff" stroke="#cbd5e1"/><text x="302" y="146" font-size="12" fill="#94a3b8" text-anchor="middle">0</text>
+
+<text x="138" y="186" font-size="13" fill="#475569" text-anchor="end">设备</text>
+<rect x="150" y="168" width="40" height="26" rx="4" fill="#fff" stroke="#cbd5e1"/><text x="170" y="186" font-size="12" fill="#94a3b8" text-anchor="middle">0</text>
+<rect x="194" y="168" width="40" height="26" rx="4" fill="#4f46e5"/><text x="214" y="186" font-size="12" fill="#fff" text-anchor="middle">1</text>
+<rect x="238" y="168" width="40" height="26" rx="4" fill="#4f46e5"/><text x="258" y="186" font-size="12" fill="#fff" text-anchor="middle">1</text>
+<rect x="282" y="168" width="40" height="26" rx="4" fill="#4f46e5"/><text x="302" y="186" font-size="12" fill="#fff" text-anchor="middle">1</text>
+
+<line x1="336" y1="141" x2="380" y2="141" stroke="#475569" stroke-width="1.8" marker-end="url(#ta2)"/>
+
+<rect x="386" y="84" width="210" height="118" rx="10" fill="#f5f3ff" stroke="#6366f1" stroke-width="1.6"/>
+<text x="491" y="112" font-size="13" font-weight="700" fill="#4f46e5" text-anchor="middle">按策略运算</text>
+<text x="491" y="150" font-size="15" font-weight="700" fill="#312e81" text-anchor="middle">节点 1（举例）</text>
+<text x="491" y="178" font-size="11.5" fill="#6366f1" text-anchor="middle">策略判定的那个提示</text>
+
+<line x1="600" y1="143" x2="644" y2="143" stroke="#475569" stroke-width="1.8" marker-end="url(#ta2)"/>
+
+<rect x="650" y="70" width="320" height="64" rx="10" fill="#fff" stroke="#94a3b8" stroke-width="1.6"/>
+<text x="810" y="98" font-size="13" font-weight="700" fill="#334155" text-anchor="middle">按策略裁决</text>
+<text x="810" y="120" font-size="12" fill="#64748b" text-anchor="middle">够格就放行，不够就拒绝</text>
+
+<line x1="760" y1="138" x2="720" y2="184" stroke="#0d9488" stroke-width="1.8" marker-end="url(#ta3)"/>
+<line x1="880" y1="138" x2="905" y2="184" stroke="#b45309" stroke-width="1.8" marker-end="url(#ta4)"/>
+
+<rect x="650" y="190" width="140" height="56" rx="10" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.6"/>
+<text x="720" y="224" font-size="13" font-weight="700" fill="#0f766e" text-anchor="middle">放行</text>
+<rect x="830" y="190" width="150" height="56" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.6"/>
+<text x="905" y="216" font-size="13" font-weight="700" fill="#b45309" text-anchor="middle">拒绝</text>
+<text x="905" y="234" font-size="11" fill="#b45309" text-anchor="middle">Terminated + admission failure</text>
+</svg></div>
+      <figcaption><b>读法：</b>从左到右是提示的流向。三行是三方各自的提示，按 NUMA 节点一格一格排开，深色格表示这次它接受该节点——CPU 与设备侧官方描述为位掩码，内存侧是提示生成协议交出的亲和提示，这里画成同一套格子只为并排比较。箭头进入「按策略运算」那一步：官方说的是各策略对收到的提示做一组运算、收敛到策略判定的那个提示，「节点 1」只是举例（示例假设），不是一条运算规则。最后由策略裁决——够格放行 Pod，不够格拒绝，拒绝的结果是 Pod 进入 Terminated 状态并伴随 pod admission failure。</figcaption>
+    </figure>
+    <p>来自提示提供者（CPU Manager 与 Device Manager）的提示是一段位掩码加一个首选分配指示；各策略对收到的提示做一组运算，收敛到该策略判定的那个提示，算出 Pod 的最优提示并存下来，供提示提供者在真正分配资源时使用。选中的提示决定 Pod 被节点接受还是拒绝。那么这些提示是从哪来的、里面的位由什么决定？先看 CPU 与内存这一侧。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HINTS</p>
+    <h2>提示有没有内容，取决于 Pod 申请了什么</h2>
+    <p class="lead">承接上一节：提示不是凭空来的，申请里有它管的那部分资源时才交出与独占资源相关的提示，否则给出的是一句默认提示——官方只说这类情况会拿到 default topology hint，没有展开它长什么样。对齐对所有 QoS 等级都做，但只对齐提供者给出提示的那部分请求资源。下表按 Pod 申请了什么分三种情形。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th>Pod 申请</th><th>CPU 侧的提示</th><th>设备侧的提示</th></tr></thead>
+      <tbody>
+        <tr><td>整数 CPU 的 Guaranteed</td><td>static CPU Manager 返回与独占 CPU 相关的提示</td><td>Device Manager 返回所请求设备的提示</td></tr>
+        <tr><td>共享 CPU 的 Guaranteed</td><td>没有独占 CPU 请求，返回默认提示</td><td>仍返回所请求设备的提示</td></tr>
+        <tr><td>BestEffort</td><td>没有 CPU 请求，返回默认提示</td><td>为每个所请求设备各返回提示</td></tr>
+      </tbody>
+    </table>
+    <p>还有一层在申请之外：CPU Manager 的策略本身为 none 时，两类 Guaranteed Pod 在 CPU 侧都只能拿到默认提示——官方给的理由是没有独占 CPU 请求。所以要让 CPU 与内存真的参与对齐，节点上得把对应的资源管理器启用并配对策略；没启用的一方就落在「提供者没有给出提示」的那部分里，对齐管不到它。</p>
+    <p>CPU 与内存的提示随申请变，设备那一侧的提示又是从哪来的？kubelet 自己看不到设备挂在哪个 NUMA 节点上，得有人告诉它。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">DEVICE</p>
+    <h2>设备侧的提示，是设备插件在注册设备时一起报上来的</h2>
+    <p class="lead">承接上一节：CPU 与内存的 NUMA 位置在节点本地就能算出来，设备不行——它的拓扑信息由设备插件回报。设备插件 API 为让资源按拓扑协调，被扩出一个 <code>TopologyInfo</code> 结构；想配合 Topology Manager 的插件，在设备注册时就把填充好的 <code>TopologyInfo</code> 随设备 ID 与健康状态一起回传，Device Manager 再拿它去和 Topology Manager 协商。</p>
+    <div class="kv">
+      <div class="k">结构</div>
+      <div class="v"><p><code>TopologyInfo</code> 里是一组 <code>NUMANode</code>，每个 <code>NUMANode</code> 带一个整数 ID。</p></div>
+    </div>
+    <div class="kv">
+      <div class="k">nodes 字段</div>
+      <div class="v"><p>可取 <code>nil</code>，也可以是一个 NUMA 节点列表；给列表，插件就能声明一个跨多个 NUMA 节点的设备。</p></div>
+    </div>
+    <div class="kv">
+      <div class="k">无偏好</div>
+      <div class="v"><p>把 <code>TopologyInfo</code> 设为 <code>nil</code>，或给某设备一个空 NUMA 节点列表，表示插件对该设备没有 NUMA 亲和偏好。</p></div>
+    </div>
+    <div class="kv">
+      <div class="k">分配后回报</div>
+      <div class="v"><p>设备分配出去之后，<code>pod-resources</code> List 端点的 <code>ContainerDevices</code> 也带一个 <code>topology</code> 字段，暴露设备亲和到哪些 NUMA cell；cell 用不透明整数 ID 标识，取值与注册时上报的一致。</p></div>
+    </div>
+    <div class="kv">
+      <div class="k">首选分配</div>
+      <div class="v"><p>注册进 kubelet 的 gRPC 服务里还有 <code>GetPreferredAllocation</code>，能从可用设备里返回一组首选设备；但官方明说它不保证就是最终分配，只是帮 Device Manager 尽可能做出更有依据的决定。</p></div>
+    </div>
+    <div class="kv">
+      <div class="k">官方示例</div>
+      <div class="v"><p>官方给了一个填充示例：设备 ID <code>25102017</code>、健康，<code>Topology</code> 指向 NUMA 节点 ID <code>0</code>（示例，不是任何机型的规格）。</p></div>
+    </div>
+    <p>到这儿，提示从哪来、里面装什么都清楚了：三方各自的提示，加上设备侧这层注册时上报的拓扑。三方都交出提示之后，收口点按什么判放过还是拒绝？</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">POLICY</p>
+    <h2>四种策略的差别，只在达不到要求时：放过、记录，还是拒绝</h2>
+    <p class="lead">承接上一节：三方都交出提示之后，收口点把提示交给所选策略去判。策略用 kubelet 参数 <code>--topology-manager-policy</code> 设，共四种；它们的差别集中在同一件事上——交上来的提示达不到要求时怎么办。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th>策略</th><th>达不到要求时</th><th>结果</th></tr></thead>
+      <tbody>
+        <tr><td><code>none</code>（默认）</td><td>不做任何拓扑对齐</td><td>照常放行</td></tr>
+        <tr><td><code>best-effort</code></td><td>亲和性非首选也放行</td><td>记录并放行该 Pod 到节点</td></tr>
+        <tr><td><code>restricted</code></td><td>亲和性非首选就拒绝</td><td>Pod 进入 Terminated 状态并伴随 pod admission failure</td></tr>
+        <tr><td><code>single-numa-node</code></td><td>做不到单个 NUMA 节点亲和就拒绝</td><td>Pod 进入 Terminated 状态并伴随 pod admission failure</td></tr>
+      </tbody>
+    </table>
+    <p>顺着「达不到要求」这一列读，四种策略其实是一条从严到松的刻度：默认的 none 干脆不对齐，best-effort 只记录，restricted 与 single-numa-node 两条路都会把 Pod 挡在节点外。但「策略」只是最外一层；对齐还有两个独立旋钮，官方把 scope 与 policy 并列，另有一层策略选项，容易被一起当成策略。下一节把它们分开。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">SCOPE & OPTIONS</p>
+    <h2>scope 与策略选项是另外两层，调的是对齐的粒度与偏好</h2>
+    <p class="lead">承接上一节：四种取值属于 policy 这一层。scope 决定对齐的粒度，在 kubelet 启动时通过 kubelet 配置文件里的 <code>topologyManagerScope</code> 选；策略选项是第三层，管偏好。先把 scope 说清：<code>container</code> 是默认，逐容器各算一次对齐，没有把多个容器归组到某组 NUMA 节点的概念；<code>pod</code> 则把整个 Pod 当一个整体，尝试把全部容器放到单个 NUMA 节点或一组公共 NUMA 节点。两者差在粒度，不在严不严——<code>pod</code> 搭 <code>single-numa-node</code> 对延迟敏感或做进程间通信的高吞吐负载特别有价值：把 Pod 内所有容器压到单个 NUMA 节点，消掉该 Pod 的 inter-NUMA 通信开销。</p>
+    <p>策略选项又另算一层：它们需要 <code>TopologyManagerPolicyOptions</code> 门控支持，该门控默认启用。门控还能按成熟度成组开关——beta 组默认启用、alpha 组默认关闭——但那只是批量开关，每个选项仍要逐个启用。目前两个选项：</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th>选项</th><th>成熟度</th><th>怎么开</th><th>它做什么</th></tr></thead>
+      <tbody>
+        <tr><td><code>prefer-closest-numa-nodes</code></td><td>GA 1.32 起</td><td>加 <code>prefer-closest-numa-nodes=true</code></td><td>best-effort 与 restricted 在准入时偏好节点间距离更短的那组节点；不开时对齐不感知 NUMA 距离，目标是单个 NUMA 节点，所需多于一个时用最少数量的 NUMA 节点</td></tr>
+        <tr><td><code>max-allowable-numa-nodes</code></td><td>GA 1.35 起</td><td>加 <code>max-allowable-numa-nodes=&lt;整数&gt;</code>，值须大于 8，默认 8</td><td>允许超过 8 个 NUMA 节点的节点在启用 Topology Manager 时运行；不开时，这类节点不会以启用 Topology Manager 的 kubelet 运行</td></tr>
+      </tbody>
+    </table>
+    <div class="callout warn">
+      <p class="t">放开 8 个 NUMA 节点上限，不等于官方背书</p>
+      <p>项目方对在超过 8 个 NUMA 节点的节点上使用 Topology Manager 的影响只有有限数据，因此在 Kubernetes 1.37 里使用 <code>max-allowable-numa-nodes</code> 是「not recommended and is at your own risk」——不推荐，风险自负。这是保留，不是禁止：选项本身仍标为 GA。</p>
+    </div>
+    <p>到这里，两个旋钮的语义都清楚了：一个调粒度，一个调偏好。旋钮摆完，该问的是这套对齐究竟管到哪——哪些问题它解不了。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">LIMITS</p>
+    <h2>对齐只发生在放行那一刻，且只管得到提示覆盖到的部分：节点数上限、调度器的选择、NUMA 距离，它都管不了</h2>
+    <p class="lead">承接上一节：旋钮都摆出来了，但官方自己写了三条 limitation，另有两条边界。它们说的不是配置没调好，而是这套机制看得见什么、看不见什么。</p>
+    <div class="grid g2">
+      <div class="card warn">
+        <h3><span class="n">8</span>节点数上限是硬的</h3>
+        <p>Topology Manager 最多允许 8 个 NUMA 节点；超过之后，枚举可能的 NUMA 亲和并生成提示会出现状态爆炸。默认时，节点检测到超过 8 个 NUMA 节点，就不会以启用 Topology Manager 的 kubelet 运行；放开上限的选项官方在 1.37 里明确不推荐，理由见上一节。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">调度</span>调度器不感知拓扑</h3>
+        <p>Pod 可能先被调度到某个节点，再因为 Topology Manager 在该节点上失败。放行在节点这一侧，调度在集群那一侧，两者不共享这套信息。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">耗时</span>放行耗时随节点数走</h3>
+        <p>Pod 的准入耗时与物理机上的 NUMA 节点数挂钩：把 Pod 绑到 NUMA 节点很多的节点上确实有影响。而把 <code>max-allowable-numa-nodes</code> 的值调大本身不改变这个延迟——它只买到「能在这种节点上跑」，没买到「跑得一样快」。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">距离</span>默认看不见 NUMA 距离</h3>
+        <p>不加 <code>prefer-closest-numa-nodes</code> 时，做准入决策不把 NUMA 距离纳入考虑。这一限制在多 socket 与单 socket 多 NUMA 的系统上都存在；若把资源对齐到不相邻的 NUMA 节点，可能给延迟敏感执行与高吞吐应用带来显著性能退化。官方只给了定性措辞，没有数字。</p>
+      </div>
+    </div>
+    <p>还有两条前提边界：只对齐提供者给出提示的那部分资源，没提示的那部分不参与；CPU 与内存要参与对齐，节点上得启用对应管理器并配对策略，设备侧则要插件按拓扑上报。前提不齐，收口点拿到的东西就不完整。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2>怎么挑：先看机器有几个 NUMA 节点，再看负载怕不怕跨节点</h2>
+    <p class="lead">下表是按前文机制推出的倾向，不是定论；每一行的「因为」回指前面的段。</p>
+    <table class="tbl">
+      <thead><tr><th>你的情况</th><th>倾向</th><th>因为</th></tr></thead>
+      <tbody>
+        <tr><td>机器不超过 8 个 NUMA 节点，负载对延迟敏感</td><td>用会拒绝的策略，别停在 best-effort</td><td>best-effort 达不到要求也放行，对齐只在运气好时生效；要真挡在节点外得用 restricted 或 single-numa-node</td></tr>
+        <tr><td>一个 Pod 里多个容器要一起用设备</td><td>pod scope 配 single-numa-node</td><td>container 级各算各的，压不到同一个节点；pod scope 把整个 Pod 当整体</td></tr>
+        <tr><td>想少跨节点，又怕跨不过去</td><td>先确认负载真在多 socket 上跑，再考虑 <code>prefer-closest-numa-nodes</code></td><td>默认不感知距离，可能对齐到不相邻的 NUMA 节点引发退化；开了该选项才按距离偏好</td></tr>
+        <tr><td>机器超过 8 个 NUMA 节点</td><td>别默认开；要开就是接受官方说的「风险自负」</td><td>默认这类节点根本不跑启用 Topology Manager 的 kubelet；放开上限的选项官方不推荐</td></tr>
+        <tr><td>想让内存也参与对齐</td><td>节点上启用 Memory Manager 并配对策略</td><td>内存要参与对齐须启用 Memory Manager 并配正确策略，CPU 侧同理</td></tr>
+        <tr><td>设备要参与对齐</td><td>确认设备插件按拓扑上报</td><td>设备拓扑得由插件在注册时上报，kubelet 看不到；只对齐提供者给出提示的那部分资源</td></tr>
+        <tr><td>想靠它解决「Pod 被调度到不对的机器」</td><td>做不到</td><td>调度器不感知拓扑，Pod 可能先被调度到某节点，再因拓扑在节点上失败</td></tr>
+      </tbody>
+    </table>
+    <p>官方没有把 Topology Manager 与 GDR、GPUDirect、NCCL 或 PCIe 路径类型挂钩，也没有给出任何性能数字，所以「某条训练路径靠对齐能改善多少」没有官方答案。按前文机制拼起来，两件事要分开：先在集群侧把 Pod 放到对的机器，再在节点侧让它对齐；这套对齐只解决后者，而且只在节点内、只在有提示的那部分资源上。</p>
+    <p>动手选之前最该问自己三件事：这台机器有几个 NUMA 节点；负载怕不怕跨节点；以及 Pod 是不是本来就已被调度到了对的机器。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-11-30 取用：Kubernetes 文档取 v1.37（文档站版本选择器标出的当前版本）。</li>
+        <li><a href="https://kubernetes.io/docs/tasks/administer-cluster/topology-manager/">《Control Topology Management Policies on a Node》</a>：支撑启用 Topology Manager 之前 CPU 与 Device Manager 各自独立决策、多 socket 上 CPU 与设备落在不同 NUMA 节点带来额外延迟，Topology Manager 是事实来源、提示提供者接口与位掩码加首选分配指示的形态，三种 Pod 申请下 CPU 与设备各自的提示内容，四种策略与各自拒绝后的 Terminated 加 pod admission failure，scope 的 container 与 pod 两值及 pod 搭 single-numa-node 消除 inter-NUMA 通信开销，策略选项的两层门控与 prefer-closest-numa-nodes、max-allowable-numa-nodes 两个选项及后者官方不推荐的 Note，以及对齐的几条 limitation（8 个节点上限与状态爆炸、调度器不感知拓扑、放行耗时随节点数走）。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/">《Device Plugins》</a>：支撑设备插件 API 为拓扑协调扩出 TopologyInfo 与其中一组带整数 ID 的 NUMANode、插件在设备注册时随设备 ID 与健康状态回传填充好的 TopologyInfo、nodes 字段能声明跨多 NUMA 节点的设备或表示无亲和偏好、GetPreferredAllocation 不保证是最终分配，以及 pod-resources 的 ContainerDevices 带 topology 字段、NUMA cell 用不透明整数 ID。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/policy/node-resource-managers/">《Node Resource Managers》</a>：支撑这组资源管理器的目标是协同并优化节点资源对 Pod 的 NUMA 对齐、Topology Manager 是协调这些组件的事实来源、CPU 与 Memory Manager 提供独占分配并与 Topology Manager 协商后决定、Memory Manager 用提示生成协议产出 NUMA 亲和提示，以及 Device Manager 借助设备拓扑与 Topology Manager 协商。</li>
+        <li>官方沉默处：官方没有把 Topology Manager 与 GDR、GPUDirect、NCCL 或 PCIe 路径类型挂钩；通篇没有任何性能数字，只有定性的显著退化措辞（已核实没有实测数据）；也没有定义 NUMA。两块设备之间隔了多远、走哪条路径，是另一层的事，见<a href="note-pcie-topology.html">PCIe 拓扑页</a>。</li>
+        <li>官方同一页自相矛盾处：<code>max-allowable-numa-nodes</code> 的成熟度，policy options 一节写它自 Kubernetes 1.35 起 GA，Known limitations 一节却标作 (beta)。这里按 GA 写，与 v1.37 口径一致。</li>
+        <li>具体数字只出现在两类地方：一类是官方给出的值与默认值（最多 8 个 NUMA 节点、该选项值须大于 8、默认 8、GA 版本 1.32 与 1.35），一类是官方示例里的整数 ID（设备 ID 25102017 与 NUMA 节点 ID 0）。节点形态一律用参数，不拿任何机型规格当前提。</li>
+        <li>设备如何变成可申请资源、插件如何向 kubelet 注册，见<a href="note-device-plugin.html">设备插件页</a>；一块设备怎么给多个任务用，见<a href="note-gpu-sharing.html">GPU 共享页</a>。</li>
+      </ul>
+    </footer>
+  </div>
+</section>

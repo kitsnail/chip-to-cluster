@@ -88,6 +88,8 @@ PAGES = {
                         '设备描述文件里有哪些必填项、能改容器配置的哪些地方，名字经哪几段字段送到运行时，以及运行时不走 CDI 时回退成什么'),
     'note-gpu-sharing': Page('一块 GPU 给多个任务用：共享做在哪一层，隔离就停在哪一层', 'leaf', '02-accelerator', 'share',
                         '三条共享路线各把共享点放在栈的哪一层、各买到什么隔离，以及这些份数在 Kubernetes 里怎么被数成整数'),
+    'note-topology-alignment': Page('CPU、内存与设备落在同一个 NUMA 节点：kubelet 在放行那一刻做对齐', 'leaf', '02-accelerator', 'topo',
+                        '三方上报的 NUMA 提示怎么被策略运算收成一个、策略在哪一层拒绝 Pod、对齐之后还剩哪些问题解决不了'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
                         '这一页不存在：链接可能写错，或这一页还没写。'),
 }
