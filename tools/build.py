@@ -7,7 +7,8 @@
     python3 -I tools/build.py --out /tmp/x    # 输出到别处（用于 cmp 校验可复现）
 
 产物自包含：CSS 内联，零 <script>、零外部资源（不取任何站外内容）。页间用相对路径链接。
-唯一例外（ADR-0016）：页脚 <footer> 里的 <a href="https://…"> 原始资料链接，只是可点击的出处，不加载任何东西。
+唯一例外（ADR-0016、ADR-0018）：<a href="https://…"> 出处链接，只是可点击的出处，不加载任何东西；
+正文里的站外链接，其网址必须同时出现在本页页脚的 <a href> 里（页脚是总表，正文是它的子集）。
 守卫的行为由 tools/test_build.py 钉住（npm test），改守卫先改测试。
 src/<页名>.extra.css 存在则内联在 base.css 之后。
 路径全部相对本脚本解析；构建不写时间戳、不依赖遍历顺序，输出逐字节可复现。
@@ -440,9 +441,10 @@ def head_meta(name, pg):
 # 已知边界：只认 data: 与 mailto: 两种非站内 scheme；CSS 只检查 url()、@import、
 # image-set() 里的字符串，不是完整的 CSS 解析器。
 #
-# 唯一例外（ADR-0016）：<footer> 里的 <a href="https://…">，即页脚「来源与口径」的原始资料链接。
+# 唯一例外（ADR-0016、ADR-0018）：<a href="https://…"> 出处链接，全页允许；
+# 但正文里每个站外链接的网址（完整网址精确比较）必须同时出现在本页页脚的 <a href> 里。
 # 只放开 a 的 href，只认严格的 https:// 且值里不含空白、反斜杠、引号与尖括号；
-# 页脚里的 src、ping、样式、http://、协议相对 // 等照旧拦，页脚外的任何站外链接也照旧拦。
+# src、ping、样式、http://、协议相对 // 等在页面任何位置照旧拦。
 
 LITERAL_BANNED = ('<script', 'href="http', 'src="http', "href='http", "src='http",
                   'url(http', '@import')
@@ -456,14 +458,15 @@ URL_ATTRS = {'href', 'src', 'action', 'formaction', 'poster', 'data', 'backgroun
 SRCSET_ATTRS = {'srcset', 'imagesrcset'}
 
 ALLOWED_SCHEMES = {'data', 'mailto'}
-# 页脚里允许的出处链接：严格 https://，浏览器与脚本对它的解析不会有分歧
+# 出处链接：严格 https://，浏览器与脚本对它的解析不会有分歧
 SOURCE_LINK = re.compile(r'https://[^\s\\<>"\'`]+')
 # 这些元素里的 <footer> 浏览器不会当页脚（文本、外来元素、惰性内容），词法扫描却看得见标签，
 # 所以它们之内出现的 <footer> 不计入页脚（宁可误拦，不可放过）。
+# 同理，这些元素里的 <a href> 不算页脚链接。
 OPAQUE_TAGS = {'textarea', 'title', 'xmp', 'noembed', 'noframes', 'plaintext', 'noscript',
                'template', 'select', 'svg', 'math'}
-FOOTER_BLOCK = re.compile(r'<footer\b.*?</footer\s*>', re.I | re.S)
-FOOTER_LINK_LITERAL = re.compile(r'(<a\s[^>]*?\bhref\s*=\s*["\'])https://', re.I)
+# 字面层只抹掉严格形式的 <a href="https://…">（全页），解析层再按结构判页脚与子集
+LINK_LITERAL = re.compile(r'(<a\s[^>]*?\bhref\s*=\s*["\'])https://', re.I)
 SCHEME = re.compile(r'^([a-z][a-z0-9+.\-]*):')
 CSS_URL = re.compile(r'url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)]*))\s*\)', re.I)
 CSS_IMAGE_SET = re.compile(r'image-set\(([^)]*)\)', re.I)
@@ -507,6 +510,8 @@ class _Guard(HTMLParser):
         self._style = None  # 正在读取的 <style> 的文本
         self._footer = 0    # 当前嵌套在几层 <footer> 里
         self._opaque = 0    # 当前嵌套在几层 OPAQUE_TAGS 里
+        self.footer_urls = set()   # 页脚里 <a href> 的完整网址
+        self.body_urls = []        # 页脚外 <a href> 的 (行号, 网址)，页末与 footer_urls 比对
 
     def _add(self, msg):
         line, _ = self.getpos()
@@ -527,8 +532,12 @@ class _Guard(HTMLParser):
             if k.startswith('on'):
                 self._add(f'事件处理属性 {k}（等同脚本）')
             elif k in URL_ATTRS or k.endswith(':href'):
-                if tag == 'a' and k == 'href' and self._footer > 0 and SOURCE_LINK.fullmatch(v):
-                    pass  # 页脚里的出处链接（ADR-0016）
+                if tag == 'a' and k == 'href' and SOURCE_LINK.fullmatch(v):
+                    # 出处链接（ADR-0016、ADR-0018）：页脚里的记入页脚总表，其余记为正文链接，待页末比对
+                    if self._footer > 0 and self._opaque == 0:
+                        self.footer_urls.add(v)
+                    else:
+                        self.body_urls.append((self.getpos()[0], v))
                 elif is_external(v):
                     self._add(f'<{tag} {k}> 指向站外或可执行的 URL（{v}）')
             elif k in SRCSET_ATTRS:
@@ -567,15 +576,18 @@ class _Guard(HTMLParser):
 
 def find_violations(page_html):
     """返回违反自包含约束的描述列表；空列表表示通过。"""
-    # 第 1 层字面子串：页脚里 <a href="https:// 的出处链接先抹掉再查，其余写法照旧；
-    # 第 2 层的解析会按真实的 <footer> 嵌套再判一次，所以这里抹多了也放不过不该放的。
-    masked = FOOTER_BLOCK.sub(lambda m: FOOTER_LINK_LITERAL.sub(r'\1#', m.group(0)), page_html)
+    # 第 1 层字面子串：<a href="https:// 的出处链接先抹掉再查（全页，ADR-0018），其余写法照旧；
+    # 第 2 层的解析会按真实的 <footer> 与子集关系再判一次，所以这里抹多了也放不过不该放的。
+    masked = LINK_LITERAL.sub(r'\1#', page_html)
     low = masked.lower()
     found = [f'含字面量 {pat}' for pat in LITERAL_BANNED if pat in low]
     guard = _Guard()
     guard.feed(page_html)
     guard.close()
-    return found + guard.found
+    # 子集检查：正文外链的完整网址必须逐字出现在页脚的出处链接里（不做前缀或片段比较）
+    subset = [f'第 {line} 行附近：正文链接 {url} 不在页脚「来源与口径」里（正文外链须为页脚外链的子集，ADR-0018）'
+              for line, url in guard.body_urls if url not in guard.footer_urls]
+    return found + guard.found + subset
 
 
 def read(path):
