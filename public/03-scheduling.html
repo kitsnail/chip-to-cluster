@@ -366,7 +366,7 @@ footer code{font-size:12.5px}
         <li>K8s 原生这一组（Gang Scheduling、PodGroup Scheduling、Workload API、Workload-aware Preemption）自 v1.37 起为 Beta 且默认关闭；本页不把它们写成当前默认可用。</li>
         <li>Kueue 与 Volcano 是各自项目的做法，Kubernetes 官方文档没有把它们写成 Kubernetes 的一部分；本页的 ClusterQueue、LocalQueue、cohort、nominalQuota、borrowingLimit、share value 与 Volcano 的 Queue 字段、minMember 都出自对应项目的文档。</li>
         <li>Volcano 的 QueueResourceManagement 页把该词写作「deserverd」（原文拼写如此），本页写 deserved。</li>
-        <li>隔离只写到控制平面与网络两层：多租户页没有展开存储、运行时等其余层的隔离。</li>
+        <li>隔离这一层只写到控制平面与网络两项：存储、容器沙箱与节点隔离在更下一层的叶页里展开。</li>
         <li>本页是干页，每个机制的用法细节留给叶页。页内具体数字（minCount、minMember、PodGroupTemplate 上限 8、默认优雅终止期 30 秒）都取自官方文档原文，是文档规定的取值，不是实测。</li>
       </ul>
     </footer>
