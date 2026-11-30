@@ -1,0 +1,269 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念 · 认词</p>
+    <h1>存储是一条链：每个词管一段，认出位置才问得出「慢在哪一层」</h1>
+    <p class="sub">读完你能说清三件事：每个存储词在这条链上占哪一环；同样是排队，NVMe 与 SATA 侧各自长什么样；训练的两处读写各以什么形态出现、最后落在哪种卷上。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>存储是一条从介质到文件系统的链，每个词对应链上的一环。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次，这里只给名字、一句话和它在链上的位置。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">media</span>介质</h3>
+        <p>数据最终待着的那层东西（本站的说法）；它是这条链的底端，本页不再往下拆。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">controller</span>控制器</h3>
+        <p>执行主机提交到提交队列里的命令、把完成发布到完成队列的那一端；SATA 侧做这件事的是 AHCI，一类在系统内存与 SATA 设备之间搬数据的 PCI 设备。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">queue</span>队列</h3>
+        <p>主机与控制器之间成对的两条通道：提交队列放要执行的命令，完成队列收完成状态；SATA 侧的数据搬运由 AHCI 转手。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">block device</span>块设备</h3>
+        <p>能按块读写、用块特殊设备文件名指代的东西，如 /dev/sda1；普通文件也能被设成 loop 设备充当设备。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">filesystem</span>文件系统</h3>
+        <p>在设备上组织数据的那套结构；内核里的 VFS 向用户态程序提供文件系统接口，并让不同的实现共存。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">mount</span>挂载</h3>
+        <p>把一个设备上的文件系统接到以 / 为根的树上；设备通常用块特殊设备文件名指代。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>慢在哪一层要先有链条：词只有放回链上才有位置</h2>
+    <p class="lead">一个训练任务在读 /data/… 下的数据集，某几个 batch 明显变慢（示例假设）。进程只认这个路径；路径底下是本地盘还是网络另一头的共享、盘是怎么被读的，它都看不见。下面是一条读请求实际要经过的环节。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 560" role="img" aria-label="一条读请求自上而下经过的环节：进程、路径、界外、挂载点、文件系统、块设备、块层队列、接口的队列、控制器、介质。路径与挂载点之间是进程看不见的分界；挂载点与接口队列两处标出「词在这里」" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="st1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="320" y="20" width="360" height="40" rx="8" fill="#4f46e5"/>
+<text x="500" y="45" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">进程</text>
+<line x1="500" y1="60" x2="500" y2="78" stroke="#475569" stroke-width="1.6" marker-end="url(#st1)"/>
+<rect x="320" y="80" width="360" height="40" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="500" y="105" font-size="14" fill="#312e81" text-anchor="middle">路径 /data/…</text>
+<line x1="500" y1="120" x2="500" y2="138" stroke="#475569" stroke-width="1.6" marker-end="url(#st1)"/>
+<line x1="80" y1="130" x2="920" y2="130" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="7 5"/>
+<text x="310" y="124" font-size="12" fill="#64748b" text-anchor="end">路径以上：进程看得见</text>
+<text x="310" y="150" font-size="12" font-weight="700" fill="#b45309" text-anchor="end">以下：进程看不见</text>
+<rect x="320" y="140" width="360" height="40" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="500" y="165" font-size="14" fill="#312e81" text-anchor="middle">挂载点</text>
+<line x1="680" y1="160" x2="700" y2="160" stroke="#b45309" stroke-width="1.2"/>
+<rect x="700" y="142" width="150" height="36" rx="7" fill="#fffbeb" stroke="#b45309"/>
+<text x="775" y="165" font-size="12.5" font-weight="700" fill="#b45309" text-anchor="middle">词在这里</text>
+<line x1="500" y1="180" x2="500" y2="198" stroke="#475569" stroke-width="1.6" marker-end="url(#st1)"/>
+<rect x="320" y="200" width="360" height="40" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="500" y="225" font-size="14" fill="#312e81" text-anchor="middle">文件系统</text>
+<line x1="500" y1="240" x2="500" y2="258" stroke="#475569" stroke-width="1.6" marker-end="url(#st1)"/>
+<rect x="320" y="260" width="360" height="40" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="500" y="285" font-size="14" fill="#312e81" text-anchor="middle">块设备</text>
+<line x1="500" y1="300" x2="500" y2="318" stroke="#475569" stroke-width="1.6" marker-end="url(#st1)"/>
+<rect x="320" y="320" width="360" height="40" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="500" y="345" font-size="14" fill="#312e81" text-anchor="middle">块层队列</text>
+<line x1="500" y1="360" x2="500" y2="378" stroke="#475569" stroke-width="1.6" marker-end="url(#st1)"/>
+<rect x="320" y="380" width="360" height="40" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="500" y="405" font-size="14" fill="#312e81" text-anchor="middle">接口（队列）</text>
+<line x1="680" y1="400" x2="700" y2="400" stroke="#b45309" stroke-width="1.2"/>
+<rect x="700" y="382" width="150" height="36" rx="7" fill="#fffbeb" stroke="#b45309"/>
+<text x="775" y="405" font-size="12.5" font-weight="700" fill="#b45309" text-anchor="middle">词在这里</text>
+<line x1="500" y1="420" x2="500" y2="438" stroke="#475569" stroke-width="1.6" marker-end="url(#st1)"/>
+<rect x="320" y="440" width="360" height="40" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+<text x="500" y="465" font-size="14" fill="#312e81" text-anchor="middle">控制器</text>
+<line x1="500" y1="480" x2="500" y2="498" stroke="#475569" stroke-width="1.6" marker-end="url(#st1)"/>
+<rect x="320" y="500" width="360" height="40" rx="8" fill="#334155"/>
+<text x="500" y="525" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">介质</text>
+</svg></div>
+      <figcaption><b>读法：</b>箭头从上往下，意思是读请求先经过上一格才落到下一格。拿挂载点这一格验一遍方向：指向它的箭头从「路径」来，说明是路径先落在挂载点上，不是反过来。虚线是进程的视野边界，线以上的进程与路径它看得见，线以下它看不见。</figcaption>
+    </figure>
+    <p>链条把词一个个钉在位置上，也就把「慢在哪一层」拆成了几段可以分别去看的地方。先从链的最下面看起——接口那一环有两种做法，两级队列就在那一环的上下。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ROADS</p>
+    <h2>同样是排队，NVMe 把队列交到每个核手里，SATA 侧一个端口只有一条最多 32 槽的 command list</h2>
+    <p class="lead">上一节把接口标成链上的一环；这一环里两种接口的做法正好相反，先看它们各自的队列长什么样。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th></th><th>NVMe</th><th>SATA 走 AHCI</th></tr></thead>
+      <tbody>
+        <tr><td>传输怎么走</td>
+          <td>可承载在 PCIe、Ethernet、InfiniBand、Fibre Channel 等多种传输上；以 PCIe 作传输时，一个控制器就是一个 PCI 函数。</td>
+          <td>由 AHCI 接：AHCI 是一类 PCI 设备，作为系统内存与 SATA 设备之间的数据搬运引擎；实现它的是 HBA。</td></tr>
+        <tr><td>队列长什么样</td>
+          <td>提交队列是槽位大小固定的环形缓冲，主机把要由控制器执行的命令放进去；完成从完成队列回来。</td>
+          <td>每个端口可选配一条 command list，用于 NCQ；command slot 是 command list 里的一条 entry。</td></tr>
+        <tr><td>队列与槽位有多少</td>
+          <td>最多 65,535 个 I/O 队列，每个 I/O 队列最多 65,535 条未完成命令；设计上每个核可各用一个队列对来避免加锁。</td>
+          <td>一个 HBA 支持 1 到 32 个端口；一条 command list 是 1 到 32 个槽，每台设备最多 32 条。</td></tr>
+        <tr><td>命令怎么被取走</td>
+          <td>主机提交到提交队列，控制器执行命令、把完成发布到完成队列；队列按顺序被取。</td>
+          <td>命令放进 command list 的槽位，槽里可放任意类型的 ATA 或 ATAPI 命令。</td></tr>
+        <tr><td>排队能力由谁标记</td>
+          <td>排队与上限就写在协议的设计里：每核一对队列对，65,535 的上限是规范给的。</td>
+          <td>支持不支持 NCQ，看 HBA 能力寄存器里的那一位。</td></tr>
+      </tbody>
+    </table>
+    <p>内核这一侧也不是一条队列：块 IO 请求先经过内核块层，blk-mq 把它分成软件暂存队列与硬件派发队列两组。旧设计只有一条队列、一把锁，在 SMP 上扩展不佳；机械盘退场、SSD 与 NVM 可用之后，栈的瓶颈从存储设备移到了操作系统。现在暂存队列每条有自己的锁，数量按 per-CPU 或 per-node 决定，靠并行排队去拿每秒的 IO 操作数。</p>
+    <p>设备侧与内核侧这两级队列都在这条链靠近介质的一头；顺着链往上，下一格才是真正按块读写的东西。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">BLOCK</p>
+    <h2>块层队列之上才是块设备，块设备之上才是文件系统</h2>
+    <p class="lead">上一节停在链的底部；往上，请求落到的是一个能按块读写的对象——块设备。文件系统则是块设备之上那层组织。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">块设备</span>按块读写的东西</h3>
+        <p>它通常用块特殊设备文件名指代，例如 /dev/sda1；设备不一定是一块硬件，普通文件也能被设成 loop 设备，再当作设备挂上去。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">VFS</span>给用户态的接口层</h3>
+        <p>内核中向用户态程序提供文件系统接口的软件层，并在内核内提供一层抽象，让不同的文件系统实现能共存。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">dentry</span>只为性能存在</h3>
+        <p>目录项缓存里的 dentry 只存在于内存、从不写入磁盘，它存在只是为了性能。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">inode</span>对象由它代表</h3>
+        <p>一个 dentry 通常指向一个 inode；inode 是普通文件、目录、FIFO 等对象的代表，可以在磁盘或内存，磁盘 inode 按需拷入内存、改动写回磁盘。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">superblock</span>一个已挂载的文件系统</h3>
+        <p>一个 superblock 对象代表一个已挂载的文件系统。</p>
+      </div>
+    </div>
+    <p>文件系统把块组织成了对象，但还没有出现在任何路径上——把它接上去的动作是挂载。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">MOUNT</p>
+    <h2>文件系统要能被看见，靠挂载把它接到路径上——挂上之后原目录的内容就不可见了</h2>
+    <p class="lead">上一节停在文件系统内部；它要出现在路径上，靠的是挂载。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">mount</span>本职是把文件系统接上树</h3>
+        <p>把某个设备上找到的文件系统接到以 / 为根的那棵大文件树上；umount 则把它再摘下来。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">标准形式</span>设备、类型、目录</h3>
+        <p>mount -t type device dir：告诉内核把 device 上类型为 type 的文件系统挂在目录 dir 处。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">-t</span>指出文件系统类型</h3>
+        <p>-t 后面的参数用来指出 device 上的文件系统类型。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">挂上之后</span>原内容被盖住</h3>
+        <p>dir 原来的内容（如果有）就不可见了；只要文件系统还挂着，路径 dir 指向的就是那个设备上文件系统的根。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">bind mount</span>同一份内容接两处</h3>
+        <p>把一处（目录或普通文件）接到另一个位置，挂完之后同样的内容在两处都能访问。</p>
+      </div>
+    </div>
+    <p>路径底下的接缝到此走完；再往上，就是训练进程自己的两种读写。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">WORKLOAD</p>
+    <h2>到了训练这一层读写分成两处：读在 worker 进程里，写出来的是每个 rank 一份的分片文件，落在哪种卷上由 K8s 的卷决定</h2>
+    <p class="lead">上一节把路径接到文件系统；真正的读写发生在最上面这一格，而且分成两处。</p>
+    <table class="tbl">
+      <thead><tr><th></th><th>读数据集</th><th>写 checkpoint</th></tr></thead>
+      <tbody>
+        <tr><td>谁在做</td>
+          <td>num_workers 默认 0，取数据就在初始化该 DataLoader 的同一个进程里做，可能阻塞计算；设成正整数会开启多进程加载，每次创建迭代器时开出对应数量的 worker，数据集访问连同它内部的 IO 与 transforms 都在 worker 里跑。</td>
+          <td>每个 rank 只写自己本地的分片。</td></tr>
+        <tr><td>产出什么</td>
+          <td>取到的数据，仍留在取数的那个进程里。</td>
+          <td>每个 checkpoint 是多个文件、至少每个 rank 一个，而不是单个文件。</td></tr>
+        <tr><td>用什么写、对路径什么要求</td>
+          <td>—</td>
+          <td>经 FileSystemWriter 走文件 IO，它要求给定的 checkpoint 路径是一个空目录或不存在的目录。</td></tr>
+      </tbody>
+    </table>
+    <p>这些路径最后落在哪种卷上，由 Pod 声明的卷决定。卷的落点分两种：跟着 Pod 生灭的，和连向 Pod 之外存储的。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th>卷</th><th>落点与寿命</th></tr></thead>
+      <tbody>
+        <tr><td>emptyDir</td>
+          <td>随 Pod 生命周期：Pod 被分配到节点时初始化，从该节点移除时删除；介质取决于持有 kubelet 根目录的文件系统，也就是随节点而定。</td></tr>
+        <tr><td>hostPath 与 local</td>
+          <td>都在节点文件系统上：hostPath 是节点文件系统上的文件或目录，local 是节点文件系统上的盘、分区或目录，只能用在 PersistentVolume 里。</td></tr>
+        <tr><td>nfs 与按位置引用的卷</td>
+          <td>nfs 是网络文件系统共享；按位置引用的一类卷连的是 Pod 之外的存储，Pod 删除后数据仍在。</td></tr>
+      </tbody>
+    </table>
+    <p>两处读写与它们落下的卷都摆出来了；最后把词、位置和出问题先看的地方对成一张表。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HOW TO CHOOSE</p>
+    <h2>认词的办法是把词对回它管的那一段</h2>
+    <p class="lead">下表把前文出现过的每个词对回它的位置，并指出出问题时先看哪里。</p>
+    <table class="tbl">
+      <thead><tr><th>你看到的词</th><th>它管哪一段</th><th>出问题先看哪里</th></tr></thead>
+      <tbody>
+        <tr><td>NVMe 与 SATA</td><td>接口与队列那一环</td><td>命令在设备侧排成什么样、队列能开多少</td></tr>
+        <tr><td>blk-mq</td><td>内核块层那一环</td><td>软件暂存队列与硬件派发队列的锁和数量</td></tr>
+        <tr><td>块设备</td><td>介质到内容的交接口</td><td>/dev 下是哪个设备文件、loop 设备挂的是哪个普通文件</td></tr>
+        <tr><td>inode 与 superblock</td><td>文件系统内部</td><td>dentry 指向的 inode、已挂载文件系统的 superblock</td></tr>
+        <tr><td>挂载点</td><td>路径与文件系统的接缝</td><td>挂的是哪个设备、dir 原来的内容是否已被盖住</td></tr>
+        <tr><td>num_workers</td><td>读发生在哪个进程</td><td>默认 0 就在主进程里取数，正整数才开 worker</td></tr>
+        <tr><td>DCP 与 FileSystemWriter</td><td>写出去是什么形态</td><td>每个 rank 一个分片文件、目录须为空或不存在</td></tr>
+        <tr><td>emptyDir / hostPath / local / nfs</td><td>最终落在哪种卷</td><td>寿命与介质：随 Pod、随节点，还是 Pod 之外的共享</td></tr>
+      </tbody>
+    </table>
+    <p>这是认词用的对照，不是调优建议：知道一个词管哪一段，才问得出「慢在哪一层」。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-11-30 取用：NVMe 规范取 Revision 2.3（2025.08.01），AHCI 规范取 1.3.1，Kubernetes 文档取 v1.37，PyTorch 文档取 2.15；Linux 内核文档与 mount(8) 的 man page 官方没有版本标记。</li>
+        <li><a href="https://nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-Revision-2.3-2025.08.01-Ratified.pdf">《NVM Express Base Specification》</a>：支撑接口可承载的传输、控制器执行提交队列命令并发布完成、每核一个队列对、队列与未完成命令的上限、提交队列的环形缓冲与顺序取用。</li>
+        <li><a href="https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/serial-ata-ahci-spec-rev1-3-1.pdf">《Serial ATA AHCI Specification》</a>：支撑 AHCI 是 PCI 设备与数据搬运引擎、HBA 的 1 到 32 个端口、command list 与 command slot 的槽数、NCQ 能力位。</li>
+        <li><a href="https://docs.kernel.org/block/blk-mq.html">《Multi-Queue Block IO Queueing Mechanism》</a>：支撑旧单队列单锁在 SMP 上扩展不佳、瓶颈移到操作系统、两组队列与暂存队列各自的锁和 per-CPU 或 per-node 的数量。</li>
+        <li><a href="https://docs.kernel.org/filesystems/vfs.html">《Virtual Filesystem Switch》</a>：支撑 VFS 的接口层与共存抽象、dentry 只在内存不写盘、dentry 指向 inode、inode 的拷入与写回、superblock 代表已挂载的文件系统。</li>
+        <li><a href="https://man7.org/linux/man-pages/man8/mount.8.html">《mount(8)》</a>：支撑挂载把文件系统接到树上、mount -t type device dir 的形式、-t 指出类型、块特殊设备名与 loop 设备、挂上之后原内容不可见、bind mount 让同一内容在两处可访问。</li>
+        <li><a href="https://pytorch.org/docs/2.15/data.html">《torch.utils.data》</a>：支撑 num_workers 默认 0、单进程取数可能阻塞计算、正整数时每次创建迭代器开出 worker、数据集访问连同 IO 与 transforms 在 worker 里跑。</li>
+        <li><a href="https://pytorch.org/docs/2.15/distributed.checkpoint.html">《Distributed Checkpoint》</a>：支撑每个 checkpoint 多个文件且至少每个 rank 一个、每个 rank 只写本地分片、FileSystemWriter 走文件 IO、路径须为空目录或不存在。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/storage/volumes/">《Volumes》</a>：支撑 emptyDir 的初始化与删除时机和介质随节点、hostPath 与 local 在节点文件系统上、local 只能用在 PersistentVolume 里、nfs 是网络共享、按位置引用的卷连 Pod 之外的存储且数据在 Pod 删除后仍在。</li>
+        <li>链条的顺序与自上而下的排法是本站编排，不是官方定义；「两处都在比队列」的并排也是本站的话，两份规范各自都没提对方，所以「NVMe 的队列比 SATA 多」这类结论是本站的对比。</li>
+        <li>官方没说数据集或 checkpoint 该放本地盘还是网络盘；K8s 也没把卷按「本地盘 / 网络盘」分类，页面按它自己的「按生命周期共享 / 按位置引用」来写。</li>
+        <li>数字（65,535、1 到 32、32、默认 0）都是文档规定的取值，不是实测；全页没有性能数字。</li>
+        <li>mount(2) 抓了未入表，本页不引。</li>
+        <li>边界：NVMe 走 PCIe 之后的拓扑见<a href="note-pcie-topology.html">PCIe 拓扑</a>；DMA 与 BAR 见<a href="note-gdr.html">显存直连</a>；存储怎么接进来、卷怎么交到 Pod 见<a href="04-storage.html#stack">干页的第一格</a>，本页只认词。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
