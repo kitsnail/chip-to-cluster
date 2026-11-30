@@ -71,6 +71,28 @@
   </div>
 </section>
 
+<section class="sec" id="fabric">
+  <div class="wrap">
+    <p class="label">FABRIC</p>
+    <h2>底子：包实际经过的物理与拓扑</h2>
+    <p class="lead">四个决定定的是 Pod 这一侧：有哪些网卡、地址从哪来、回包走哪条路。配置之外，还有一层物理与拓扑的底子决定包实际怎么走——节点内设备之间的 PCIe 树、节点之间的交换机分层，以及 NCCL 在这条路上的路径选择。三片知识点分别把这一层讲透。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><a href="note-pcie-topology.html">PCIe 拓扑</a></h3>
+        <p>两块设备在 PCIe 树上隔多远怎么判断，ACS、IOMMU、VFIO、ATS 各在哪一步把数据拦到绕道。</p>
+      </div>
+      <div class="card teal">
+        <h3><a href="note-nccl-collective.html">NCCL 与集合通信</a></h3>
+        <p>AllReduce 这类集合操作在 NCCL 里是什么，环境变量能碰路径上的哪四件事，以及怎样看见 NCCL 选了什么。</p>
+      </div>
+      <div class="card">
+        <h3><a href="note-switch-topology.html">交换机拓扑</a></h3>
+        <p>fat-tree 把交换机分成哪几层，节点上的网卡有哪两种接法，up-down 路由为什么不成环、哪些情形会打破它。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="sec" id="accept">
   <div class="wrap">
     <p class="label">ACCEPTANCE</p>
