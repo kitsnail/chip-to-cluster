@@ -333,9 +333,12 @@ footer code{font-size:12.5px}
   </div>
   <div class="trunk">
     <h3><a href="03-scheduling.html">调度与队列：默认调度器只看单个 Pod，成组的训练任务要过四道缺口</a></h3>
-    <p class="tree-meta">4 个枝 · 0 篇知识点</p>
+    <p class="tree-meta">4 个枝 · 1 篇知识点</p>
     <ul class="branches">
       <li><a href="03-scheduling.html#gang">一组 Pod 要么一起起来，要么都不起</a>
+        <ul class="leaves">
+          <li><a href="note-gang-queue.html">要让一组 Pod 一起上线，三家把「一起」扣在了三个不同的地方：调度绑定、准入决策、对象字段</a><span class="blurb">一组 Pod 凑不齐时为什么整组都不能起，K8s 原生、Kueue 与 Volcano 各用什么对象与最小数把这组扣在一起、判定落在哪一步</span></li>
+        </ul>
       </li>
       <li><a href="03-scheduling.html#quota">谁有资格进入竞争、能分到多少</a>
       </li>

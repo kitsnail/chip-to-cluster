@@ -1,6 +1,6 @@
 # gang-queue：一组 Pod 为什么要一起起来，三家各用什么办法组织它
 
-- 支撑页面：`note-gang-queue`（页面待写；S4 起草）
+- 支撑页面：`note-gang-queue`
 - 取用日期：2026-11-30
 - 上游版本：Kubernetes 官方文档（按文档站的版本选择器取 v1.37；其中《Gang Scheduling》《PodGroup Scheduling》《Workload API》《PodGroup API》《Scheduling Group》五页的 Feature state 标注 Beta since Kubernetes v1.37、disabled by default）；Kueue 文档（main 版面，无版本标记）；Volcano 文档（v1.16.0 版面）
 - 中心问题：一组 Pod 只起来一半时，已经起来的占着资源空等、甚至互相死锁；成组调度到底要不要，三家各用什么对象与最小数把这组扣在一起？
