@@ -296,7 +296,7 @@ footer code{font-size:12.5px}
       <figcaption><b>读法：</b>上一行是老路，数据先落进主机内存再发；下一行是直达，网卡把显存当作一段地址直接读写。</figcaption>
     </figure>
     <p>落脚的代价有两处：数据多搬一趟，占用主机内存与 PCIe 带宽；通信还要等这一趟拷贝完成，才能继续往下走。训练的通信本来就是 GPU 在等，多一趟就是多等一点。</p>
-    <p>NCCL 的文档记录了这条老路：早期版本发送数据时，数据先存进 CPU 内存，再交给 InfiniBand 网卡。后来在基于 NVLink 的平台上默认改成了让网卡直接读 GPU 显存。</p>
+    <p>NCCL 的文档记录了这条老路：早期版本发送数据时，数据先存进 CPU 内存，再交给 InfiniBand 网卡。后来在基于 NVLink 的平台上默认改成了让网卡直接读 GPU 显存。NCCL 怎么选路、哪些变量能改，见 <a href="note-nccl-collective.html">NCCL 与集合通信</a>。</p>
   </div>
 </section>
 
