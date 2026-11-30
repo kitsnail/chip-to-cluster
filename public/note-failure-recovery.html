@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>先挡住新 Pod，再把在跑的搬走，最后让任务从 checkpoint 接着跑</title>
+<meta name="description" content="一次摘除里每一步由谁触发、谁执行、影响范围到哪一层，哪一步只有人能下决心，以及怎么撤回。">
+<meta property="og:title" content="先挡住新 Pod，再把在跑的搬走，最后让任务从 checkpoint 接着跑">
+<meta property="og:description" content="一次摘除里每一步由谁触发、谁执行、影响范围到哪一层，哪一步只有人能下决心，以及怎么撤回。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chip-to-cluster.kitsnail87.workers.dev/note-failure-recovery">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='5'%20fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   ai-cluster-network · 共享样式（派生自 pod-network-survey/src/shared/survey.css）
+   已删除：导航条、学习进度、简版/详版开关、证据 chip、课时/分组卡。
+   保留：设计令牌、hero、sec、card、tbl、figure/figbox、callout、footer。
+   新增：页顶返回入口 .topbar；决策页 .dec-*；手册页 .rb-*；排障页 .ts-*。
+   ============================================================ */
+:root{
+  --ink:#0f172a; --body:#334155; --muted:#56647a; --faint:#5d6c81;
+  /* muted / faint 用于小字，须在 #f6f8fb、#fff 上 ≥4.5:1（WCAG AA）；曾为 #64748b / #94a3b8，分别 4.47 与 2.41 */
+  --line:#e2e8f0; --bg:#f6f8fb; --card:#ffffff;
+  --indigo:#4f46e5; --indigo-bg:#eef2ff; --indigo-line:#c7d2fe;
+  --teal:#0d9488; --teal-bg:#f0fdfa; --teal-line:#99f6e4;
+  --amber:#b45309; --amber-bg:#fffbeb; --amber-line:#fcd34d;
+  --rose:#be123c; --rose-bg:#fff1f2; --rose-line:#fecdd3;
+  --slate:#475569; --slate-bg:#f1f5f9; --slate-line:#cbd5e1;
+  --mono:'SF Mono',ui-monospace,Menlo,Consolas,'Liberation Mono',monospace;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--body);
+  font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif;
+  font-size:15px; line-height:1.75;
+}
+.wrap{max-width:1080px; margin:0 auto; padding:0 20px}
+
+/* ---------- 页顶返回入口：纯链接，不做导航条 ---------- */
+.topbar{background:var(--bg); border-bottom:1px solid var(--line)}
+.topbar .wrap{padding-top:9px; padding-bottom:9px}
+.backlink{display:inline-block; font-size:13px; color:var(--muted); text-decoration:none; padding:2px 10px 2px 8px; border:1px solid var(--line); border-radius:999px; background:#fff}
+.backlink::before{content:"←"; margin-right:6px}
+.backlink:hover{color:var(--indigo); border-color:var(--indigo-line)}
+
+/* ---------- 顶部 ---------- */
+.hero{background:linear-gradient(160deg,#1e1b4b 0%,#312e81 58%,#0f766e 100%); color:#e2e8f0; padding:42px 0 34px}
+.kicker{font-size:12.5px; letter-spacing:.16em; color:#a5b4fc; margin:0 0 10px}
+.hero h1{font-size:29px; line-height:1.35; margin:0 0 10px; color:#fff; font-weight:700}
+.hero .sub{margin:0 0 22px; color:#c7d2fe; font-size:14.5px; max-width:78ch}
+.verdict{background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.22); border-radius:12px; padding:14px 18px}
+.verdict p:last-child{margin-bottom:0}
+.verdict b{color:#fff}
+.verdict .tag{display:inline-block; font-size:12px; color:#0f172a; background:#5eead4; border-radius:999px; padding:1px 10px; margin-right:10px; font-weight:700}
+.stats{display:flex; gap:30px; flex-wrap:wrap; margin-top:22px}
+.stat .v{color:#fff; font-size:20px; font-weight:700; line-height:1.3}
+.stat .k{color:#a5b4fc; font-size:12.5px}
+.hero .readpath{margin:20px 0 0; font-size:13.5px; color:#c7d2fe; max-width:80ch}
+.hero .readpath b{color:#fff}
+.hero .readpath a{color:#5eead4}
+
+/* ---------- 版块 ---------- */
+.sec{padding:38px 0 6px}
+.sec > .wrap > .label, .sec > .label{font-size:12px; letter-spacing:.14em; color:var(--faint); margin:0 0 6px}
+.sec h2{font-size:22px; color:var(--ink); margin:0 0 8px; line-height:1.4}
+.sec .lead{margin:0 0 20px; color:var(--body); font-size:15px; max-width:80ch}
+.sec h3{font-size:16px; color:var(--ink); margin:26px 0 10px}
+.sec h4{font-size:14.5px; color:var(--ink); margin:20px 0 8px}
+p{margin:0 0 12px}
+a{color:var(--indigo)}
+strong{color:var(--ink)}
+code{font-family:var(--mono); font-size:.88em; background:#f1f5f9; border:1px solid var(--line); border-radius:4px; padding:1px 5px; color:#0f172a; overflow-wrap:break-word}
+pre{background:#0f172a; color:#e2e8f0; border-radius:10px; padding:14px 16px; overflow-x:auto; font-family:var(--mono); font-size:12.5px; line-height:1.7; margin:0 0 14px}
+pre code{background:none; border:0; padding:0; color:inherit; white-space:pre; overflow-wrap:normal}
+.cmt{color:#64748b}
+
+/* ---------- 通用卡片 / 标记 ---------- */
+.grid{display:grid; gap:14px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+@media (max-width:820px){.g3{grid-template-columns:1fr} .g2{grid-template-columns:1fr}}
+.card{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+.card h3,.card h4{margin:0 0 6px; font-size:15px; color:var(--ink)}
+.card p:last-child{margin-bottom:0}
+.card .n{display:inline-block; font-family:var(--mono); font-size:11.5px; color:var(--indigo); background:var(--indigo-bg); border-radius:4px; padding:0 6px; margin-right:8px}
+.card.teal{border-color:var(--teal-line); background:var(--teal-bg)}
+.card.warn{border-color:var(--amber-line); background:var(--amber-bg)}
+.card.grey{background:#fbfcfe}
+.mark{font-size:11.5px; font-weight:700; border-radius:999px; padding:0 8px; white-space:nowrap; display:inline-block}
+.mark.ok{background:#ecfdf5; color:#047857; border:1px solid #a7f3d0}
+.mark.warnm{background:var(--amber-bg); color:var(--amber); border:1px solid var(--amber-line)}
+.mark.ask{background:#f1f5f9; color:#475569; border:1px solid var(--line)}
+.pill{display:inline-block; font-size:11.5px; border-radius:6px; padding:1px 8px; background:#f1f5f9; color:var(--muted); border:1px solid var(--line); white-space:nowrap}
+.pill.hi{background:var(--indigo-bg); color:var(--indigo); border-color:var(--indigo-line)}
+.pill.bad{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.pill.good{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+
+/* ---------- 提示块 ---------- */
+.callout{border-left:4px solid var(--indigo); background:var(--indigo-bg); border-radius:0 10px 10px 0; padding:14px 18px; margin:0 0 16px}
+.callout.warn{border-color:var(--amber); background:var(--amber-bg)}
+.callout.danger{border-color:var(--rose); background:var(--rose-bg)}
+.callout.teal{border-color:var(--teal); background:var(--teal-bg)}
+.callout .t{font-weight:700; color:var(--ink); margin:0 0 6px}
+.callout p:last-child{margin-bottom:0}
+.takeaway{display:flex; gap:12px; align-items:baseline; background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 10px 10px 0; padding:11px 16px; margin:0 0 18px; font-size:14.5px; color:var(--ink)}
+.takeaway b{color:var(--indigo); white-space:nowrap; font-size:13px; letter-spacing:.02em}
+
+/* ---------- 表格 ---------- */
+.tbl{width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:13.5px; margin:0 0 16px}
+.tbl th{background:#f1f5f9; color:var(--ink); text-align:left; font-weight:700; padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+.tbl td{padding:10px 12px; border-bottom:1px solid #eef2f7; vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:nth-child(even){background:#fcfdfe}
+.tbl code{white-space:nowrap}
+.tbl.nowrap-1 td:first-child{white-space:nowrap}
+.tbl .c{text-align:center}
+@media (max-width:820px){.tbl{display:block; overflow-x:auto}}
+
+/* ---------- 图：窄屏横向滑动，不压缩 ---------- */
+figure.fig{margin:0 0 20px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 16px 10px}
+figure.fig svg{display:block; width:100%; height:auto}
+figcaption{font-size:12.5px; color:var(--muted); margin-top:10px; padding-top:10px; border-top:1px dashed var(--line)}
+figcaption b{color:var(--ink)}
+.figbox{overflow-x:auto}
+.figbox svg{min-width:760px}
+
+/* ---------- 页脚：来源与口径 ---------- */
+footer{margin-top:46px; padding:20px 0 64px; border-top:1px solid var(--line); font-size:13px; color:var(--muted)}
+footer a{color:var(--muted)}
+footer h4{color:var(--ink); font-size:13.5px; margin:16px 0 6px}
+footer h4:first-child{margin-top:0}
+footer ul{margin:0 0 10px; padding-left:20px}
+footer li{margin:0 0 3px}
+footer code{font-size:12.5px}
+
+/* ============================================================
+   页型样式 · 键值行（决策 / 手册 / 排障共用的版式）
+   一行 = 左侧小标签 .k + 右侧内容 .v；窄屏标签叠到内容上方
+   ============================================================ */
+.dec-status,.dec-gap,.dec-criteria,.dec-cost,.dec-evidence,.dec-revisit,
+.rb-precheck,.rb-step,.rb-rollback,.ts-symptom{
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+  padding:14px 18px; margin:0 0 16px;
+}
+.kv{display:flex; gap:14px; margin:0 0 9px; font-size:14px}
+.kv:last-child{margin-bottom:0}
+.kv > .k{flex:0 0 76px; font-size:12px; color:var(--faint); padding-top:3px}
+.kv > .v{flex:1; min-width:0; margin:0; color:var(--body)}
+.kv > .v > p:last-child,.kv > .v > ul:last-child,.kv > .v > ol:last-child{margin-bottom:0}
+.kv > .v > pre{margin-bottom:0}
+@media (max-width:640px){.kv{flex-direction:column; gap:2px} .kv > .k{flex:none}}
+
+/* ---------- 决策页（D1–D4）：状态 → 结论 → 缺口 → 判据 → 备选 → 代价 → 证据 → 重审 ---------- */
+.dec-status{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 16px; font-size:13.5px}
+.dec-status .st{max-width:100%; font-size:12px; font-weight:700; border-radius:999px; padding:1px 11px; border:1px solid var(--slate-line); background:var(--slate-bg); color:var(--slate)}
+.dec-status .st.is-decided{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+.dec-status .st.is-conditional{background:var(--amber-bg); color:var(--amber); border-color:var(--amber-line)}
+.dec-status .st.is-open{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.dec-status .meta{color:var(--muted)}
+.dec-verdict{background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 12px 12px 0; padding:14px 18px; margin:0 0 16px; font-size:15.5px; color:var(--ink); line-height:1.7}
+.dec-verdict b{color:var(--indigo)}
+.dec-verdict p:last-child{margin-bottom:0}
+.dec-gap{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.dec-gap .kv > .k{color:var(--amber); font-weight:700}
+.dec-criteria{border-left:4px solid var(--teal)}
+.dec-alt{margin:0 0 16px}                         /* 容器：内放 table.tbl */
+.dec-alt .tbl{margin-bottom:0}
+.dec-alt .tbl td.pick,.dec-alt .tbl th.pick{background:var(--teal-bg)}
+.dec-alt .tbl .fit{color:#047857; font-weight:700}
+.dec-alt .tbl .nofit{color:var(--rose); font-weight:700}
+.dec-cost{border-left:4px solid var(--rose); background:var(--rose-bg); border-color:var(--rose-line); border-left-color:var(--rose)}
+.dec-cost .kv > .k{color:var(--rose); font-weight:700}
+.dec-evidence{background:#fbfcfe; font-size:13.5px}
+.dec-revisit{border-left:4px solid var(--slate); background:#fbfcfe}
+.dec-revisit ul{margin:0; padding-left:20px}
+.dec-revisit li{margin:0 0 4px}
+
+/* ---------- 手册页：前置检查 → 步骤（做什么 / 期望输出 / 失败看哪）→ 回滚 ---------- */
+.rb-precheck{border-left:4px solid var(--indigo)}
+.rb-precheck ul{margin:0; padding-left:0; list-style:none}
+.rb-precheck li{position:relative; padding:2px 0 2px 24px; font-size:14px}
+.rb-precheck li::before{content:"☐"; position:absolute; left:2px; top:2px; color:var(--indigo)}
+.rb-steps{list-style:none; margin:0 0 16px; padding:0; counter-reset:rbstep}
+.rb-step{counter-increment:rbstep; padding:0; overflow:hidden}
+.rb-step > .rb-head{display:flex; align-items:baseline; gap:10px; padding:11px 18px; background:#fbfcfe; border-bottom:1px solid var(--line)}
+.rb-step > .rb-head::before{content:counter(rbstep); font-family:var(--mono); font-size:12.5px; font-weight:700; color:#fff; background:var(--indigo); border-radius:6px; padding:0 8px; flex:none}
+.rb-step > .rb-head h3{margin:0; font-size:15.5px; color:var(--ink)}
+.rb-step > .rb-body{padding:12px 18px 8px}
+.rb-do > .k{color:var(--indigo)}
+.rb-expect > .k{color:#047857}
+.rb-fail > .k{color:var(--rose)}
+.rb-rollback{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.rb-rollback h3,.rb-rollback h4{margin:0 0 8px; font-size:15px; color:var(--ink)}
+
+/* ---------- 排障页：症状索引表 → 逐个症状（现象 / 原因 / 检查命令 / 处置）---------- */
+.ts-index{margin:0 0 20px}                        /* 容器：内放 table.tbl，首列放指向 #症状 id 的页内锚点 */
+.ts-index .tbl{margin-bottom:0}
+.ts-index .tbl td:first-child{white-space:nowrap}
+.ts-symptom{scroll-margin-top:16px; border-left:4px solid var(--rose)}
+.ts-symptom > h3{margin:0 0 10px; font-size:16px; color:var(--ink)}
+.ts-phenom > .k{color:var(--rose)}
+.ts-cause > .k{color:var(--amber)}
+.ts-check > .k{color:var(--indigo)}
+.ts-fix > .k{color:#047857}
+
+@media print{.sec{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">手册 · 摘除与恢复</p>
+    <h1>先挡住新 Pod，再把在跑的搬走，最后让任务从 checkpoint 接着跑</h1>
+    <p class="sub">读完你能按顺序做完一次摘除：每一步由谁触发、谁执行、影响范围到哪一层；哪一步只有人能下决心；做错了怎么撤回。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>判定和动手不是同一个组件——kubelet 把状态写进 Node，再换手给另一个执行者；隔离动作按 effect 分档，轻的只挡新 Pod、重的才赶人，而设备自己坏掉时系统只降可分配数、不会把在跑的任务搬走；把人搬走、把 Pod 重建成新的是 drain 与 Job 控制器的事，把进度读回来只有训练脚本能做。所以整条链上，「档位挑哪一档、checkpoint 存不存、还跑不跑」三件事，默认装配里没有组件替你决定。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>七个词：字段、动作、进度文件各占一段，认错字段就会挑错档</h2>
+    <p class="lead">这一页的动作都落在字段上，认错字段就会挑错档。前六个是集群侧的，最后一个在存储侧——它决定你摘完以后还剩什么。</p>
+    <div class="grid g3">
+      <div class="card"><h3><span class="n">cond</span>Node 的条件</h3><p>写在 Node 的 <code>.status.conditions</code> 里的判断，Ready 只是其中一条；它是给人看的，调度器不直接看它。</p></div>
+      <div class="card"><h3><span class="n">taint</span>污点与容忍</h3><p>打在节点上的排斥标记，配 effect 决定排斥的强弱；Pod 侧的 toleration 是解药，可以不配。</p></div>
+      <div class="card"><h3><span class="n">cordon</span>只挡新 Pod</h3><p>把 <code>spec.unschedulable</code> 置真，节点不再收新 Pod；已经在上面跑的 Pod 一个也不动。</p></div>
+      <div class="card"><h3><span class="n">drain</span>连在跑的一起赶</h3><p>先把节点标成不可调度，再逐个请求驱逐；API server 支持时走 Eviction API，因此会撞上 PDB。</p></div>
+      <div class="card"><h3><span class="n">PDB</span>打扰预算</h3><p>给副本应用划一条「同时下线几个」的线；驱逐请求撞线就被暂时拒绝，工具会周期性重试直到超时。</p></div>
+      <div class="card"><h3><span class="n">out-of-service</span>机器已经不在了</h3><p><code>node.kubernetes.io/out-of-service</code> 这条 taint，用于节点已关机、优雅终止根本没人等的场合。</p></div>
+      <div class="card"><h3><span class="n">ckpt</span>checkpoint 与卷</h3><p>checkpoint 是脚本自己写的进度文件；卷是容器挂的存储，集群用 VolumeAttachment 记着「卷绑在哪台节点」；节点没了得先把卷 detach（解绑）才能在别处挂上。</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>这条链的每一段都换了一个执行者，而换手处正是容易卡住的地方</h2>
+    <p class="lead">下面这张图按「谁动的手」排开，不按时间排——时间顺序读起来像流水账，而你需要记住的是每一段换手给谁。图里标了两处只有人能下决心的地方：档位挑哪一档，以及任务要不要接着跑。</p>
+    <figure class="fig">
+      <div class="figbox wide">
+<svg viewBox="0 0 920 330" role="img" aria-label="一次摘除的换手链：kubelet 写状态、节点控制器置 Unknown 并加 taint、人挑档、drain 经 Eviction API 驱逐、Job 控制器重建 Pod、脚本从 checkpoint 读回；两处标出只能人决定的关口" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<text x="10" y="20" font-size="13" font-weight="700" fill="#64748b">读法：实线箭头是「换手给下一个执行者」；红框是人必须下决心的两处，虚线是它影响到的段</text>
+<rect x="20" y="52" width="168" height="72" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="104" y="76" font-size="12.5" font-weight="700" text-anchor="middle" fill="#334155">图内 1 判定被写下来</text>
+<text x="104" y="96" font-size="11" text-anchor="middle" fill="#475569">kubelet 写 Node 的 .status</text>
+<text x="104" y="113" font-size="11" text-anchor="middle" fill="#475569">Ready 变 False，或控制面置 Unknown</text>
+<rect x="212" y="52" width="168" height="72" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="296" y="76" font-size="12.5" font-weight="700" text-anchor="middle" fill="#334155">图内 2 变成调度决定</text>
+<text x="296" y="96" font-size="11" text-anchor="middle" fill="#475569">节点控制器置 Unknown、</text>
+<text x="296" y="113" font-size="11" text-anchor="middle" fill="#475569">宽限过后加 taint（50 秒）</text>
+<rect x="404" y="52" width="168" height="72" rx="12" fill="#fff1f2" stroke="#f43f5e" stroke-width="1.6"/>
+<text x="488" y="76" font-size="12.5" font-weight="700" text-anchor="middle" fill="#be123c">图内 3 挑档（人）</text>
+<text x="488" y="96" font-size="11" text-anchor="middle" fill="#475569">只挡新的，还是连在跑的</text>
+<text x="488" y="113" font-size="11" text-anchor="middle" fill="#475569">一起赶；赶的话宽限多久</text>
+<rect x="596" y="52" width="168" height="72" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="680" y="76" font-size="12.5" font-weight="700" text-anchor="middle" fill="#334155">图内 4 把人搬走</text>
+<text x="680" y="96" font-size="11" text-anchor="middle" fill="#475569">drain 支持时走 Eviction API，</text>
+<text x="680" y="113" font-size="11" text-anchor="middle" fill="#475569">撞 PDB 就重试</text>
+<rect x="788" y="52" width="112" height="72" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.5"/>
+<text x="844" y="76" font-size="12.5" font-weight="700" text-anchor="middle" fill="#4f46e5">图内 5 重建</text>
+<text x="844" y="96" font-size="11" text-anchor="middle" fill="#475569">Job 控制器</text>
+<text x="844" y="113" font-size="11" text-anchor="middle" fill="#475569">另起新 Pod</text>
+<path d="M188 88 L210 88" stroke="#94a3b8" stroke-width="2"/><polygon points="210,84 202,88 210,92" fill="#94a3b8"/>
+<path d="M380 88 L402 88" stroke="#94a3b8" stroke-width="2"/><polygon points="402,84 394,88 402,92" fill="#94a3b8"/>
+<path d="M572 88 L594 88" stroke="#94a3b8" stroke-width="2"/><polygon points="594,84 586,88 594,92" fill="#94a3b8"/>
+<path d="M764 88 L786 88" stroke="#94a3b8" stroke-width="2"/><polygon points="786,84 778,88 786,92" fill="#94a3b8"/>
+<rect x="330" y="176" width="260" height="66" rx="12" fill="#fff1f2" stroke="#f43f5e" stroke-width="1.6"/>
+<text x="460" y="200" font-size="12.5" font-weight="700" text-anchor="middle" fill="#be123c">图内 6 任务要不要接着跑（人）</text>
+<text x="460" y="220" font-size="11" text-anchor="middle" fill="#475569">载入哪个 checkpoint、还跑不跑、</text>
+<text x="460" y="236" font-size="11" text-anchor="middle" fill="#475569">换节点还是整队重来</text>
+<rect x="30" y="180" width="240" height="62" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4"/>
+<text x="150" y="200" font-size="12" font-weight="700" text-anchor="middle" fill="#334155">脚本自己读回进度</text>
+<text x="150" y="220" font-size="11" text-anchor="middle" fill="#475569">load 是你调的函数，</text>
+<text x="150" y="236" font-size="11" text-anchor="middle" fill="#475569">没有任何组件会替你调</text>
+<rect x="652" y="180" width="240" height="62" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.4"/>
+<text x="772" y="200" font-size="12" font-weight="700" text-anchor="middle" fill="#334155">torchrun 杀掉存活 worker</text>
+<text x="772" y="220" font-size="11" text-anchor="middle" fill="#475569">失败即全杀，所以每轮</text>
+<text x="772" y="236" font-size="11" text-anchor="middle" fill="#475569">必须从盘上接着来</text>
+<path d="M844 124 L844 150 L470 150 L462 172" stroke="#4f46e5" stroke-width="2" fill="none"/>
+<polygon points="462,174 457,164 467,164" fill="#4f46e5"/>
+<path d="M488 124 L488 172" stroke="#f43f5e" stroke-width="1.6" stroke-dasharray="5 4"/>
+<path d="M330 211 L272 211" stroke="#94a3b8" stroke-width="2"/><polygon points="272,207 264,211 272,215" fill="#94a3b8"/>
+<path d="M630 211 L650 211" stroke="#94a3b8" stroke-width="2"/><polygon points="650,207 642,211 650,215" fill="#94a3b8"/>
+<rect x="20" y="272" width="880" height="46" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.4"/>
+<text x="32" y="292" font-size="11.5" fill="#475569">全程不改的一件事实：</text>
+<text x="170" y="292" font-size="11.5" font-weight="700" fill="#334155">一个 Pod 只被调度一次，节点没了它不会自己搬去别处，只会被删掉、由控制器另起一个新的</text>
+<text x="32" y="310" font-size="11.5" fill="#475569">所以「把人搬走」搬的是「这些 Pod 该走」，「让控制器重建」才是「换一批新的来」；两步之间那段空窗就是任务停摆的时间。</text>
+</svg>
+      </div>
+      <figcaption><b>箭头方向</b>：箭头从「动手的那一方」指向「接手的那一方」，所以「挑档」那个红框同时决定「搬走」与「接着跑」的宽严——档位挑重了，搬走会赶人；挑轻了，坏设备上那些 Pod 会一直算在它头上。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PRECHECK</p>
+    <h2>动手之前，五件事各自要有一条命令能问出答案</h2>
+    <p class="lead">这五条不是形式：缺哪一条，后面就会有一档挑错。第二条尤其容易漏——设备坏了不会自动把任务搬走，先把「谁在跑」问清楚。</p>
+    <div class="rb-precheck">
+      <ul>
+        <li>判定已经落在 Node 上，不是口头结论：<code>kubectl get node &lt;node&gt; -o jsonpath='{.status.conditions}'</code></li>
+        <li>知道节点上跑着谁、各自由哪个控制器管：<code>kubectl get pods -A --field-selector spec.nodeName=&lt;node&gt; -o wide</code></li>
+        <li>知道这些 Pod 有没有 PDB 护着、护到什么程度：<code>kubectl get pdb -A -o jsonpath='{.items[*].spec.selector}'</code>，与上一条的标签对照</li>
+        <li>知道任务有没有可用的 checkpoint、最近一份是什么时候：在训练脚本里确认存盘路径与最近一份的时点</li>
+        <li>知道 Job 的退避与失败策略、torchrun 的重启上限：<code>kubectl get job &lt;job&gt; -o jsonpath='{.spec.backoffLimit}{"\n"}{.spec.podFailurePolicy}'</code>，以及启动参数里的 <code>--max-restarts</code></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">STEPS</p>
+    <h2>八步，从核对判定走到重新开跑；第 3、4 步之间是这条链的关节</h2>
+    <ol class="rb-steps">
+
+      <li class="rb-step">
+        <div class="rb-head"><h3>核对判定，而不是自己下判定</h3></div>
+        <div class="rb-body">
+          <div class="kv rb-do"><span class="k">做什么</span><div class="v"><p><b>触发者</b>是 kubelet：它负责创建并更新 Node 的 <code>.status</code>，也更新相关 Lease。<b>执行者</b>换成节点控制器——节点不可达时是它把 Ready 置成 Unknown，并在标记 Unknown 与提交第一个驱逐请求之间默认等 5 分钟。你这一步只做一件事：确认这条链已经走起来了。Ready 的三个取值里，Unknown 的含义就是节点控制器在上一个 <code>node-monitor-grace-period</code>（默认 50 秒）里没听到这条节点的消息。</p></div></div>
+          <div class="kv rb-expect"><span class="k">期望输出</span><div class="v"><p>Ready 为 False 或 Unknown，且节点上已经出现对应问题的 taint（不可达是 <code>node.kubernetes.io/unreachable</code>，未就绪是 <code>node.kubernetes.io/not-ready</code>）；<code>spec.unschedulable</code> 若已为真，说明有人先 cordon 过了。</p></div></div>
+          <div class="kv rb-fail"><span class="k">失败看哪</span><div class="v"><p>Ready 一直是 True，先别急着判定：要先等过一个宽限期（默认 50 秒）才轮到控制面说话。设备侧报错的路径不同——设备插件用它的上报接口 ListAndWatchResponse 告诉 kubelet，kubelet 把该资源的可分配数调低，capacity 不变，已经分给坏设备的 Pod 仍然算在它头上，于是这些 Pod 只会自己跑挂（进 Failed 相，或反复重启进 CrashLoop）。<b>设备坏掉这一档不驱逐任何人</b>，必须由你往下走「挑档」与「把人搬走」。</p></div></div>
+        </div>
+      </li>
+
+      <li class="rb-step">
+        <div class="rb-head"><h3>先把新 Pod 挡住</h3></div>
+        <div class="rb-body">
+          <div class="kv rb-do"><span class="k">做什么</span><div class="v"><p>把节点标成不可调度：<code>kubectl cordon &lt;node&gt;</code>。它写的是 <code>spec.unschedulable</code>，调度器看的就是这个字段；配套的 <code>node.kubernetes.io/unschedulable</code> taint 只是让 Pod 可以靠容忍钻过去。想按标签批量做，<code>cordon</code> 支持 <code>-l</code>，匹配对象须同时满足全部标签约束。</p></div></div>
+          <div class="kv rb-expect"><span class="k">期望输出</span><div class="v"><p><code>node/&lt;node&gt; cordoned</code>；<code>kubectl get node</code> 打印细节时 Condition 里会出现 <code>SchedulingDisabled</code>（它不是 API 里的 Condition，被 cordon 的节点是在 spec 里标为 Unschedulable）。节点上在跑的 Pod 一个也不动——这就是这一档的全部效果。</p></div></div>
+          <div class="kv rb-fail"><span class="k">失败看哪</span><div class="v"><p>标了还在往上落 Pod，先看那些 Pod 是不是容忍了 unschedulable；另外绕过调度器直接写了 <code>nodeName</code> 的 Pod 会照旧落在上面，即使节点已被 drain 并标成不可调度。</p></div></div>
+        </div>
+      </li>
+
+      <li class="rb-step">
+        <div class="rb-head"><h3>挑档：只挡新的，还是连在跑的一起赶</h3></div>
+        <div class="rb-body">
+          <div class="kv rb-do"><span class="k">做什么</span><div class="v"><p><b>这一步没有组件替你做。</b>档位写在 effect 上，三档的作用面完全不同，见下表。想给「已经在跑的」留时间，用 NoExecute 加一个 <code>tolerationSeconds</code>——带它的 Pod 只在时限内保持绑定，到期后才由 node lifecycle controller 驱逐；时限内等于宽限，不是豁免。</p></div></div>
+          <table class="tbl">
+            <thead><tr><th>档</th><th>已在跑的 Pod</th><th>新 Pod</th><th>什么时候用它</th></tr></thead>
+            <tbody>
+              <tr><td><code>PreferNoSchedule</code></td><td>不动</td><td>尽量避开，不保证</td><td>只想给节点降权，还能容忍偶尔落上来</td></tr>
+              <tr><td><code>NoSchedule</code></td><td>不动</td><td>排不上去</td><td>设备坏了但还能撑；也就是 cordon 那一档</td></tr>
+              <tr><td><code>NoExecute</code></td><td>不容忍的立即赶走</td><td>排不上去</td><td>必须腾空；赶之前用 <code>tolerationSeconds</code> 换一段宽限</td></tr>
+            </tbody>
+          </table>
+          <div class="kv rb-expect"><span class="k">期望输出</span><div class="v"><p>挑 NoExecute 且配了宽限时，Pod 在时限内仍为 Running，到期后转 Terminating 并在别的节点上重建。</p></div></div>
+          <div class="kv rb-fail"><span class="k">失败看哪</span><div class="v"><p>有两个默认值会悄悄改掉你的档：系统会自动给 not-ready 与 unreachable 加 <code>tolerationSeconds=300</code> 的容忍，等于这两条 taint 自带 5 分钟宽限；DaemonSet 的 Pod 则带对这两条 taint 的 NoExecute 容忍且不设 tolerationSeconds，永远不会因为这两个问题被赶走。另外 PDB 只管自愿中断，非自愿中断拦不住、但会计入预算——所以「有 PDB 就安全」不成立。</p></div></div>
+        </div>
+      </li>
+
+      <li class="rb-step">
+        <div class="rb-head"><h3>把在跑的搬走（drain）</h3></div>
+        <div class="rb-body">
+          <div class="kv rb-do"><span class="k">做什么</span><div class="v"><p><b>执行者是 <code>kubectl drain</code></b>：它先把节点标成不可调度，再逐个请求驱逐；API server 支持驱逐就走 Eviction API，否则退回普通 DELETE。撞上 PDB 被暂时拒绝时，它会周期性重试失败的请求，直到超时。每个标志放开的是一段影响范围，见下表——一次只放开你真需要的那一段。</p></div></div>
+          <table class="tbl nowrap-1">
+            <thead><tr><th>标志</th><th>放开了什么</th><th>代价</th></tr></thead>
+            <tbody>
+              <tr><td><code>--ignore-daemonsets</code></td><td>放行进不下去的场合（有 DaemonSet Pod 时）</td><td>DaemonSet 的 Pod 一个都不删：控制器会立刻重建，还会无视 unschedulable 落回来</td></tr>
+              <tr><td><code>--force</code></td><td>无控制器管的 Pod</td><td>删了没人重建，得自己补</td></tr>
+              <tr><td><code>--delete-emptydir-data</code></td><td>用 emptyDir 的 Pod</td><td>emptyDir 是本地数据，节点一 drain 就没了</td></tr>
+              <tr><td><code>--disable-eviction</code></td><td>强制走 DELETE，不做驱逐</td><td>整段跳过 PDB 检查</td></tr>
+              <tr><td><code>--dry-run=server</code></td><td>只提交服务端请求、不落盘资源</td><td>没有代价，先跑一遍看会赶走谁</td></tr>
+              <tr><td><code>--pod-selector</code> / <code>--timeout</code></td><td>只处理选中的 Pod / 放弃前等多久（零为无限）</td><td>选窄了会漏，超时短了会半途而废</td></tr>
+            </tbody>
+          </table>
+          <div class="kv rb-expect"><span class="k">期望输出</span><div class="v"><p>成功返回的含义很硬：节点上的 Pod 都已安全驱逐，驱逐尊重了优雅终止期与你定义的 PDB——命令行说成功后，才可以关物理机或删虚拟机。</p></div></div>
+          <div class="kv rb-fail"><span class="k">失败看哪</span><div class="v"><p>一直 retry 停不下来，多半是 PDB 拦着：把预算写到零就是要求零自愿驱逐，那种 Pod 跑在节点上时这个节点永远 drain 不完。mirror pod（静态 Pod 在 API server 里的镜像副本，只归 kubelet 管）则根本赶不掉，它无法经 API server 删除。要确认 Job 里的 Pod 会不会被重建，先看第 6 步的退避与失败策略，别在这里干等。</p></div></div>
+        </div>
+      </li>
+
+      <li class="rb-step">
+        <div class="rb-head"><h3>节点已经不在了：换用 out-of-service 那一档</h3></div>
+        <div class="rb-body">
+          <div class="kv rb-do"><span class="k">做什么</span><div class="v"><p>节点关机、优雅终止根本没人等时，这条 taint 才成立：<code>node.kubernetes.io/out-of-service</code>，配 NoExecute 或 NoSchedule 效果。<b>它由人手工加，之后也要由人手工摘。</b>加之前必须核实节点确实已关机或断电，而不是正在重启。加了之后，没有匹配容忍的 Pod 被强制删除而不是优雅终止，这些 Pod 的卷 detach 立即发生——非优雅关机的两阶段里，第一阶段只处理不容忍的 Pod。</p></div></div>
+          <div class="kv rb-expect"><span class="k">期望输出</span><div class="v"><p>节点上属于 StatefulSet 的 Pod 不再卡在 terminating，卷从原节点解绑，Pod 在别的节点上起来。</p></div></div>
+          <div class="kv rb-fail"><span class="k">失败看哪</span><div class="v"><p>StatefulSet 的 Pod 卡在 terminating、记着「卷绑在哪台节点」的 VolumeAttachment 还挂在旧节点上，就是 kubelet 的 Node Shutdown Manager 没检测到这次关机时的典型形态：kubelet 不在了，没人删 Pod，同名的新 Pod 也建不出来。别在这时候重建同名 Pod——先确认机器真的断电再加 taint。</p></div></div>
+        </div>
+      </li>
+
+      <li class="rb-step">
+        <div class="rb-head"><h3>让控制器把 Pod 重建成新的</h3></div>
+        <div class="rb-body">
+          <div class="kv rb-do"><span class="k">做什么</span><div class="v"><p><b>执行者是 Job 控制器</b>：Pod 失败时它另起一个新 Pod，不是原地重来；所以应用要按「在新 Pod 里重启」写。失败的 Pod 由它按 10s、20s、40s 的指数退避重建，退避封顶十分钟；<code>backoffLimit</code> 默认 6。要按退出码分流就用 <code>podFailurePolicy</code>：FailJob 直接判失败并终止所有运行中的 Pod，Ignore 不计入 backoffLimit 并另建一个替代 Pod，Count 按默认方式处理、只把计数加一，FailIndex 配合按索引的退避避免同一 index 反复重试。</p></div></div>
+          <div class="kv rb-expect"><span class="k">期望输出</span><div class="v"><p>失败 Pod 被新 Pod 取代，Job 仍在推进；</p></div></div>
+          <div class="kv rb-fail"><span class="k">失败看哪</span><div class="v"><p>到 backoffLimit 就停：Job 被标记为失败，仍在运行的 Pod 全部被终止——这是「不再重试」的信号，不是 bug。要把容器留在同一个 Pod 里重跑而不是换 Pod，靠的是 <code>restartPolicy: OnFailure</code>：那种情况下 Pod 留在原节点、只把容器重跑，容器重启同样按 10s、20s、40s 退避、封顶 300 秒，无问题跑满 10 分钟才复位计时器。Job 只接受 OnFailure 与 Never 两种 restartPolicy。</p></div></div>
+        </div>
+      </li>
+
+      <li class="rb-step">
+        <div class="rb-head"><h3>让任务从 checkpoint 接着跑</h3></div>
+        <div class="rb-body">
+          <div class="kv rb-do"><span class="k">做什么</span><div class="v"><p><b>没有任何组件替你做这一步。</b>载入是库函数，但调用它的是你的脚本：<code>load</code> 把检查点载入内存里的 state_dict，用户还必须自己对根模块调 <code>load_state_dict</code>，载入的后处理与非张量数据才会正确传播。存盘那一头也别指望它便宜：<code>save_state_dict</code> 用集合通信在各 rank 之间协调写入，每次存盘都要付一次跨 rank 同步。同时在 torchrun 侧认账：worker 失败时它把全部 worker 停掉、最多重生 <code>max_restarts</code> 次，失败或成员变化时所有存活 worker 立即被杀；所以「存多勤」按作业能承受丢多少来定，弹性下还不能硬编码 <code>WORLD_SIZE</code>。</p></div></div>
+          <div class="kv rb-expect"><span class="k">期望输出</span><div class="v"><p>新 worker 组起来后从最近一份 checkpoint 继续；开了弹性时 RANK 与 WORLD_SIZE 都是新的，脚本按环境变量取。</p></div></div>
+          <div class="kv rb-fail"><span class="k">失败看哪</span><div class="v"><p>这一步决定不了的，是它上一层的取舍：agent 失败只算一个本地 worker 组失败，不等于整个 job 失败——是整个 job 失败（gang 语义）还是试着换掉那个节点，由上层 job manager 决定，两种行为 agent 都支持。节点失败按 agent 失败处理。所以要问「谁决定不跑了」，答案不在 torchrun 里。</p></div></div>
+        </div>
+      </li>
+
+      <li class="rb-step">
+        <div class="rb-head"><h3>不想手动串：把上面第 1 到 7 步交给一条流水线</h3></div>
+        <div class="rb-body">
+          <div class="kv rb-do"><span class="k">做什么</span><div class="v"><p>这条路有人做成组件，形态是把上面几步接起来：检测出故障后 cordon 故障节点、驱逐工作负载、走一条 break-fix 流程（先修或换件，修不好再换节点）。以 NVSentinel 为例，分工是 fault quarantine 按 CEL 规则 cordon（并带一个熔断器，防集群级事故时批量隔离，quarantine 的实现就是置 <code>spec.unschedulable</code>），node drainer 按 namespace 的驱逐模式（立即、允许完成、超时后删除）驱逐，fault remediation 只在 drain 完成后建维护 CR（GPU 复位或 node reboot），真正动手的是 janitor（走云 API 或直连节点命令），维护 CR 由外部 operator 消费——决策与执行分在两个组件里。</p></div></div>
+          <div class="kv rb-expect"><span class="k">期望输出</span><div class="v"><p>节点被隔离、负载被清走、维护动作被排上；可恢复的 GPU 故障走单卡复位而不重启整个节点。</p></div></div>
+          <div class="kv rb-fail"><span class="k">失败看哪</span><div class="v"><p>它替掉的是「谁来串」，替不掉「档位挑哪一档、checkpoint 存不存、任务还跑不跑」——这三件仍在人和脚本手上。换别家的组件，名字与规则都会变。</p></div></div>
+        </div>
+      </li>
+
+    </ol>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HUMAN</p>
+    <h2>三件事没有组件能替你做，逐条都有它绕不过去的原因</h2>
+    <table class="tbl">
+      <thead><tr><th>只能人做</th><th>为什么绕不过去</th></tr></thead>
+      <tbody>
+        <tr><td>挑哪一档、宽限给多长</td><td>三档的作用面由 effect 决定，而「这台机器上那些 Pod 值不值得赶」是业务判断；没有任何默认值知道你的副本数与客户端连接</td></tr>
+        <tr><td>节点已关机时加不加 out-of-service</td><td>这条 taint 是强删加立即 detach，加早了会把正在重启的机器上的卷抢走；文档要求先核实关机或断电</td></tr>
+        <tr><td>载入哪个 checkpoint、还跑不跑、换节点还是整队重来</td><td><code>load</code> 是脚本调的函数；由上层 job manager 决定整个失败还是换节点，agent 两种都支持；选哪种由它配</td></tr>
+      </tbody>
+    </table>
+    <p class="lead">这三件事的判断依据都不在这一页：信号怎么读见<a href="note-device-observability.html">设备侧信号</a>，checkpoint 该落在哪一层存储见<a href="note-dataset-checkpoint.html">数据集读与 checkpoint 写</a>，因为配额被抢占而停的那一路见<a href="note-quota-preemption.html">配额、借用与抢占</a>。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ROLLBACK</p>
+    <div class="rb-rollback">
+      <h3>回滚：按步骤倒着撤，先撤最外层的「不接收」</h3>
+      <div class="kv"><span class="k">撤第 8 步</span><div class="v"><p>关掉流水线后 <code>kubectl uncordon &lt;node&gt;</code>（quarantine 的主动作就是把 spec.unschedulable 置真），再按配置删掉它加的 taint 与 annotation。</p></div></div>
+      <div class="kv"><span class="k">撤第 7 步</span><div class="v"><p>任务已经在新节点上从 checkpoint 跑起来后，把旧的 worker 记的 RANK 假设清掉：让脚本只依赖环境变量，别缓存上一次的世界大小。</p></div></div>
+      <div class="kv"><span class="k">撤第 6 步</span><div class="v"><p>把 <code>backoffLimit</code> 调回原值；用 <code>podFailurePolicy</code> 的 FailJob 提前判死过的，删掉 Job 重建（Job 结束后也可由 TTL controller 按 <code>ttlSecondsAfterFinished</code> 清理）。</p></div></div>
+      <div class="kv"><span class="k">撤第 5 步</span><div class="v"><p>机器回来了，摘掉 <code>out-of-service</code>：<code>kubectl taint node &lt;node&gt; node.kubernetes.io/out-of-service-</code>。这一步必须做，文档明写 taint 由人手工移除。</p></div></div>
+      <div class="kv"><span class="k">撤第 4 步</span><div class="v"><p>drain 没做完想收手：它只是驱逐请求，没有全局开关，先按 <code>Ctrl-C</code> 停掉重试，节点上已经起来的 Pod 留在别的节点，不必搬回。</p></div></div>
+      <div class="kv"><span class="k">撤第 3 步</span><div class="v"><p>删掉自己加的 taint；自己给的 tolerationSeconds 只有在 taint 还在时才有意义，删 taint 后一起失效。</p></div></div>
+      <div class="kv"><span class="k">撤第 2、1 步</span><div class="v"><p><code>kubectl uncordon &lt;node&gt;</code>。放着不管的话，容忍 unschedulable 的新 Pod 仍可能落到这个节点上——所以除非是 DaemonSet，别随便容忍那条 taint。判定本身没法撤，它跟着节点重连自然消失。</p></div></div>
+      <p><b>不可逆的两种</b>：删掉的无控制器 Pod 没人重建；emptyDir 的数据绑在 Pod 上，Pod 一删就没了，drain 完即失。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>以下资料均为 2026-12-01 取用：Kubernetes 文档取 v1.37（页面版本选择器当前版），PyTorch 文档取 v2.15（文档站版本选择器），NVSentinel 文档取页面自标的 Latest · v1.34.0。</li>
+        <li><a href="https://kubernetes.io/docs/reference/node/node-status/">《Node Status》</a>：kubelet 负责创建并更新 Node 的 <code>.status</code> 与相关 Lease；Ready 三个取值与 <code>node-monitor-grace-period</code> 默认 50 秒；控制面自动创建与 condition 匹配的 taint。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/architecture/nodes/">《Nodes》</a>：节点控制器在不可达时把 Ready 置 Unknown、默认等 5 分钟才提交第一个驱逐请求，并加对应问题的 taint。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/">《Taints and Tolerations》</a>：三档 effect 各自对存量与新增的作用；<code>tolerationSeconds</code> 到期由 node lifecycle controller 驱逐；系统自动加 300 秒容忍；调度器只看 taint。</li>
+        <li><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_cordon/">《kubectl cordon》</a>：Synopsis 就是「标记为不可调度」，<code>-l</code> 按标签批量的约束。</li>
+        <li><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_drain/">《kubectl drain》</a>：先标不可调度、支持驱逐时走 Eviction API；<code>--ignore-daemonsets</code>、<code>--force</code>、<code>--delete-emptydir-data</code>、<code>--disable-eviction</code>、<code>--dry-run=server</code>、<code>--pod-selector</code>、<code>--timeout</code> 各自放开什么；mirror pod 无法经 API server 删除。</li>
+        <li><a href="https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/">《Safely Drain a Node》</a>：drain 成功返回的含义（已安全驱逐、尊重 PDB，此后才可关机）；容忍 unschedulable 的新 Pod 仍会落上来；直接写 <code>nodeName</code> 会绕过调度器；DaemonSet 控制器会立刻重建；事后要 <code>uncordon</code>。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/workloads/pods/disruptions/">《Disruptions》</a>：自愿与非自愿中断的定义与举例；PDB 只限自愿中断、非自愿计入预算；<code>kubectl</code> 对被拒的驱逐请求周期性重试；要遵守 PDB 得走 Eviction API。</li>
+        <li><a href="https://kubernetes.io/docs/tasks/run-application/configure-pdb/">《Specifying a Disruption Budget》</a>：minAvailable 与 maxUnavailable 只取其一、可写整数或百分比；预算写到零则节点永远 drain 不完。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/">《Device Plugins》</a>：ListAndWatch 与设备失效时的通知；不健康后 kubelet 只下调可分配数、capacity 不变、已分配的 Pod 仍算在它头上。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/">《Node-pressure Eviction》</a>：由 kubelet 在本地执行；不看 PDB；硬阈值立即杀、软阈值要宽限期；排序按是否超出 requests 与优先级，QoS 类不参与。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/">《Node Shutdowns》</a>：非优雅关机的形态与 <code>out-of-service</code> taint 的用途、effect、两阶段、卷立即 detach、先核实关机、由人手工加与摘。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/workloads/controllers/job/">《Jobs》</a>：Pod 失败即另起新 Pod；退避 10s/20s/40s 封顶十分钟；<code>backoffLimit</code> 默认 6，到限判失败并终止运行中的 Pod；<code>podFailurePolicy</code> 四个动作；只接受 OnFailure 与 Never；TTL 清理。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/">《Pod Lifecycle》</a>：restartPolicy 三值与默认值；kubelet 重启容器、退避封顶 300 秒、10 分钟复位；Pod 只被调度一次不换节点。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.15/elastic/run.html">《torchrun (Elastic Launch)》</a>：worker 失败即全杀并最多重生 <code>max_restarts</code> 次；agent 失败只算本地 worker 组失败、整队失败还是换节点由 job manager 定；成员变化杀存活 worker；不得硬编码 <code>WORLD_SIZE</code>。</li>
+        <li><a href="https://docs.pytorch.org/docs/2.15/distributed.checkpoint.html">《Distributed Checkpoint》</a>：<code>load</code> 是库函数、必须自己对根模块调 <code>load_state_dict</code>；存盘走集合通信。</li>
+        <li><a href="https://docs.nvidia.com/nvsentinel/v1.34.0/getting-started/overview">《NVSentinel Overview》</a>：cordon、drain、break-fix 的整条动作；fault quarantine 的 CEL 规则与熔断器；node drainer 的三种驱逐模式；fault remediation 建 CR；janitor 执行；可恢复故障优先复位单卡。</li>
+        <li><a href="https://docs.nvidia.com/nvsentinel/v1.34.0/architecture/data-flow">《NVSentinel Data Flow Documentation》</a>：quarantine 的实现是置 <code>spec.unschedulable</code>；platform connector 持久化并更新节点状态；维护 CR 由外部 operator 消费。</li>
+        <li>把条件、taint、drain、Job 与 checkpoint 串成一条链是本站的编排，官方没有并列成组；每一条才是原话。</li>
+        <li>设备的自动动作只到「降可分配数」为止，这是从设备插件页读出的边界：同一段里明写已分配的 Pod 仍留在坏设备上。</li>
+        <li>drain 页正文没有 <code>static pod</code> 字样，所以本页写 mirror pod、不写静态 Pod；v1.37 的关机页不给 out-of-service 的 taint 值，只写名与 effect；torchrun 页不给 <code>max_restarts</code> 的默认值，因此只写「最多重生 max_restarts 次」。</li>
+        <li>「内置写实现只有文件 IO 一种」不成立（另有 HuggingFace 写实现），存储后端属另一页，本页不写具体写实现。</li>
+        <li>这一页零实测。数字全是官方默认值或官方写死的区间：50 秒、5 分钟、300 秒、10s/20s/40s、十分钟封顶、300 秒封顶、10 分钟复位、backoffLimit 默认 6。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
+</main>
+</body>
+</html>

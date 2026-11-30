@@ -108,6 +108,8 @@ PAGES = {
                         '数据集是持续的小块读，checkpoint 是周期性的大块写，两者对存储的要求不同。'),
     'note-device-observability': Page('卡坏掉的证据离硬件最近，说「该摘了」的那句话离硬件最远', 'leaf', '05-reliability', 'signal',
                         '同一句「某卡不响应」在指标、错误码与节点问题三层各留什么痕迹、读每层各要付什么代价，以及 PCIe 链路错误落在哪一层。'),
+    'note-failure-recovery': Page('先挡住新 Pod，再把在跑的搬走，最后让任务从 checkpoint 接着跑', 'leaf', '05-reliability', 'resume',
+                        '一次摘除里每一步由谁触发、谁执行、影响范围到哪一层，哪一步只有人能下决心，以及怎么撤回。'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
                         '这一页不存在：链接可能写错，或这一页还没写。'),
 }
