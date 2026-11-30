@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NCCL 与集合通信：路径上变量能碰四件事，其中算法与距离上限不设时由 NCCL 自行选择</title>
+<meta name="description" content="AllReduce 这类集合操作在 NCCL 里是什么，环境变量能碰路径上的哪四件事，以及怎样看见 NCCL 选了什么">
+<meta property="og:title" content="NCCL 与集合通信：路径上变量能碰四件事，其中算法与距离上限不设时由 NCCL 自行选择">
+<meta property="og:description" content="AllReduce 这类集合操作在 NCCL 里是什么，环境变量能碰路径上的哪四件事，以及怎样看见 NCCL 选了什么">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://chip-to-cluster.kitsnail87.workers.dev/note-nccl-collective">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='6'%20fill='%234f46e5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='5'%20fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   ai-cluster-network · 共享样式（派生自 pod-network-survey/src/shared/survey.css）
+   已删除：导航条、学习进度、简版/详版开关、证据 chip、课时/分组卡。
+   保留：设计令牌、hero、sec、card、tbl、figure/figbox、callout、footer。
+   新增：页顶返回入口 .topbar；决策页 .dec-*；手册页 .rb-*；排障页 .ts-*。
+   ============================================================ */
+:root{
+  --ink:#0f172a; --body:#334155; --muted:#56647a; --faint:#5d6c81;
+  /* muted / faint 用于小字，须在 #f6f8fb、#fff 上 ≥4.5:1（WCAG AA）；曾为 #64748b / #94a3b8，分别 4.47 与 2.41 */
+  --line:#e2e8f0; --bg:#f6f8fb; --card:#ffffff;
+  --indigo:#4f46e5; --indigo-bg:#eef2ff; --indigo-line:#c7d2fe;
+  --teal:#0d9488; --teal-bg:#f0fdfa; --teal-line:#99f6e4;
+  --amber:#b45309; --amber-bg:#fffbeb; --amber-line:#fcd34d;
+  --rose:#be123c; --rose-bg:#fff1f2; --rose-line:#fecdd3;
+  --slate:#475569; --slate-bg:#f1f5f9; --slate-line:#cbd5e1;
+  --mono:'SF Mono',ui-monospace,Menlo,Consolas,'Liberation Mono',monospace;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--body);
+  font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif;
+  font-size:15px; line-height:1.75;
+}
+.wrap{max-width:1080px; margin:0 auto; padding:0 20px}
+
+/* ---------- 页顶返回入口：纯链接，不做导航条 ---------- */
+.topbar{background:var(--bg); border-bottom:1px solid var(--line)}
+.topbar .wrap{padding-top:9px; padding-bottom:9px}
+.backlink{display:inline-block; font-size:13px; color:var(--muted); text-decoration:none; padding:2px 10px 2px 8px; border:1px solid var(--line); border-radius:999px; background:#fff}
+.backlink::before{content:"←"; margin-right:6px}
+.backlink:hover{color:var(--indigo); border-color:var(--indigo-line)}
+
+/* ---------- 顶部 ---------- */
+.hero{background:linear-gradient(160deg,#1e1b4b 0%,#312e81 58%,#0f766e 100%); color:#e2e8f0; padding:42px 0 34px}
+.kicker{font-size:12.5px; letter-spacing:.16em; color:#a5b4fc; margin:0 0 10px}
+.hero h1{font-size:29px; line-height:1.35; margin:0 0 10px; color:#fff; font-weight:700}
+.hero .sub{margin:0 0 22px; color:#c7d2fe; font-size:14.5px; max-width:78ch}
+.verdict{background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.22); border-radius:12px; padding:14px 18px}
+.verdict p:last-child{margin-bottom:0}
+.verdict b{color:#fff}
+.verdict .tag{display:inline-block; font-size:12px; color:#0f172a; background:#5eead4; border-radius:999px; padding:1px 10px; margin-right:10px; font-weight:700}
+.stats{display:flex; gap:30px; flex-wrap:wrap; margin-top:22px}
+.stat .v{color:#fff; font-size:20px; font-weight:700; line-height:1.3}
+.stat .k{color:#a5b4fc; font-size:12.5px}
+.hero .readpath{margin:20px 0 0; font-size:13.5px; color:#c7d2fe; max-width:80ch}
+.hero .readpath b{color:#fff}
+.hero .readpath a{color:#5eead4}
+
+/* ---------- 版块 ---------- */
+.sec{padding:38px 0 6px}
+.sec > .wrap > .label, .sec > .label{font-size:12px; letter-spacing:.14em; color:var(--faint); margin:0 0 6px}
+.sec h2{font-size:22px; color:var(--ink); margin:0 0 8px; line-height:1.4}
+.sec .lead{margin:0 0 20px; color:var(--body); font-size:15px; max-width:80ch}
+.sec h3{font-size:16px; color:var(--ink); margin:26px 0 10px}
+.sec h4{font-size:14.5px; color:var(--ink); margin:20px 0 8px}
+p{margin:0 0 12px}
+a{color:var(--indigo)}
+strong{color:var(--ink)}
+code{font-family:var(--mono); font-size:.88em; background:#f1f5f9; border:1px solid var(--line); border-radius:4px; padding:1px 5px; color:#0f172a; overflow-wrap:break-word}
+pre{background:#0f172a; color:#e2e8f0; border-radius:10px; padding:14px 16px; overflow-x:auto; font-family:var(--mono); font-size:12.5px; line-height:1.7; margin:0 0 14px}
+pre code{background:none; border:0; padding:0; color:inherit; white-space:pre; overflow-wrap:normal}
+.cmt{color:#64748b}
+
+/* ---------- 通用卡片 / 标记 ---------- */
+.grid{display:grid; gap:14px}
+.g2{grid-template-columns:repeat(2,1fr)}
+.g3{grid-template-columns:repeat(3,1fr)}
+@media (max-width:820px){.g3{grid-template-columns:1fr} .g2{grid-template-columns:1fr}}
+.card{background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px}
+.card h3,.card h4{margin:0 0 6px; font-size:15px; color:var(--ink)}
+.card p:last-child{margin-bottom:0}
+.card .n{display:inline-block; font-family:var(--mono); font-size:11.5px; color:var(--indigo); background:var(--indigo-bg); border-radius:4px; padding:0 6px; margin-right:8px}
+.card.teal{border-color:var(--teal-line); background:var(--teal-bg)}
+.card.warn{border-color:var(--amber-line); background:var(--amber-bg)}
+.card.grey{background:#fbfcfe}
+.mark{font-size:11.5px; font-weight:700; border-radius:999px; padding:0 8px; white-space:nowrap; display:inline-block}
+.mark.ok{background:#ecfdf5; color:#047857; border:1px solid #a7f3d0}
+.mark.warnm{background:var(--amber-bg); color:var(--amber); border:1px solid var(--amber-line)}
+.mark.ask{background:#f1f5f9; color:#475569; border:1px solid var(--line)}
+.pill{display:inline-block; font-size:11.5px; border-radius:6px; padding:1px 8px; background:#f1f5f9; color:var(--muted); border:1px solid var(--line); white-space:nowrap}
+.pill.hi{background:var(--indigo-bg); color:var(--indigo); border-color:var(--indigo-line)}
+.pill.bad{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.pill.good{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+
+/* ---------- 提示块 ---------- */
+.callout{border-left:4px solid var(--indigo); background:var(--indigo-bg); border-radius:0 10px 10px 0; padding:14px 18px; margin:0 0 16px}
+.callout.warn{border-color:var(--amber); background:var(--amber-bg)}
+.callout.danger{border-color:var(--rose); background:var(--rose-bg)}
+.callout.teal{border-color:var(--teal); background:var(--teal-bg)}
+.callout .t{font-weight:700; color:var(--ink); margin:0 0 6px}
+.callout p:last-child{margin-bottom:0}
+.takeaway{display:flex; gap:12px; align-items:baseline; background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 10px 10px 0; padding:11px 16px; margin:0 0 18px; font-size:14.5px; color:var(--ink)}
+.takeaway b{color:var(--indigo); white-space:nowrap; font-size:13px; letter-spacing:.02em}
+
+/* ---------- 表格 ---------- */
+.tbl{width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:13.5px; margin:0 0 16px}
+.tbl th{background:#f1f5f9; color:var(--ink); text-align:left; font-weight:700; padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+.tbl td{padding:10px 12px; border-bottom:1px solid #eef2f7; vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl tbody tr:nth-child(even){background:#fcfdfe}
+.tbl code{white-space:nowrap}
+.tbl.nowrap-1 td:first-child{white-space:nowrap}
+.tbl .c{text-align:center}
+@media (max-width:820px){.tbl{display:block; overflow-x:auto}}
+
+/* ---------- 图：窄屏横向滑动，不压缩 ---------- */
+figure.fig{margin:0 0 20px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 16px 10px}
+figure.fig svg{display:block; width:100%; height:auto}
+figcaption{font-size:12.5px; color:var(--muted); margin-top:10px; padding-top:10px; border-top:1px dashed var(--line)}
+figcaption b{color:var(--ink)}
+.figbox{overflow-x:auto}
+.figbox svg{min-width:760px}
+
+/* ---------- 页脚：来源与口径 ---------- */
+footer{margin-top:46px; padding:20px 0 64px; border-top:1px solid var(--line); font-size:13px; color:var(--muted)}
+footer a{color:var(--muted)}
+footer h4{color:var(--ink); font-size:13.5px; margin:16px 0 6px}
+footer h4:first-child{margin-top:0}
+footer ul{margin:0 0 10px; padding-left:20px}
+footer li{margin:0 0 3px}
+footer code{font-size:12.5px}
+
+/* ============================================================
+   页型样式 · 键值行（决策 / 手册 / 排障共用的版式）
+   一行 = 左侧小标签 .k + 右侧内容 .v；窄屏标签叠到内容上方
+   ============================================================ */
+.dec-status,.dec-gap,.dec-criteria,.dec-cost,.dec-evidence,.dec-revisit,
+.rb-precheck,.rb-step,.rb-rollback,.ts-symptom{
+  background:var(--card); border:1px solid var(--line); border-radius:12px;
+  padding:14px 18px; margin:0 0 16px;
+}
+.kv{display:flex; gap:14px; margin:0 0 9px; font-size:14px}
+.kv:last-child{margin-bottom:0}
+.kv > .k{flex:0 0 76px; font-size:12px; color:var(--faint); padding-top:3px}
+.kv > .v{flex:1; min-width:0; margin:0; color:var(--body)}
+.kv > .v > p:last-child,.kv > .v > ul:last-child,.kv > .v > ol:last-child{margin-bottom:0}
+.kv > .v > pre{margin-bottom:0}
+@media (max-width:640px){.kv{flex-direction:column; gap:2px} .kv > .k{flex:none}}
+
+/* ---------- 决策页（D1–D4）：状态 → 结论 → 缺口 → 判据 → 备选 → 代价 → 证据 → 重审 ---------- */
+.dec-status{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 16px; font-size:13.5px}
+.dec-status .st{max-width:100%; font-size:12px; font-weight:700; border-radius:999px; padding:1px 11px; border:1px solid var(--slate-line); background:var(--slate-bg); color:var(--slate)}
+.dec-status .st.is-decided{background:#ecfdf5; color:#047857; border-color:#a7f3d0}
+.dec-status .st.is-conditional{background:var(--amber-bg); color:var(--amber); border-color:var(--amber-line)}
+.dec-status .st.is-open{background:var(--rose-bg); color:var(--rose); border-color:var(--rose-line)}
+.dec-status .meta{color:var(--muted)}
+.dec-verdict{background:var(--indigo-bg); border:1px solid var(--indigo-line); border-left:4px solid var(--indigo); border-radius:0 12px 12px 0; padding:14px 18px; margin:0 0 16px; font-size:15.5px; color:var(--ink); line-height:1.7}
+.dec-verdict b{color:var(--indigo)}
+.dec-verdict p:last-child{margin-bottom:0}
+.dec-gap{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.dec-gap .kv > .k{color:var(--amber); font-weight:700}
+.dec-criteria{border-left:4px solid var(--teal)}
+.dec-alt{margin:0 0 16px}                         /* 容器：内放 table.tbl */
+.dec-alt .tbl{margin-bottom:0}
+.dec-alt .tbl td.pick,.dec-alt .tbl th.pick{background:var(--teal-bg)}
+.dec-alt .tbl .fit{color:#047857; font-weight:700}
+.dec-alt .tbl .nofit{color:var(--rose); font-weight:700}
+.dec-cost{border-left:4px solid var(--rose); background:var(--rose-bg); border-color:var(--rose-line); border-left-color:var(--rose)}
+.dec-cost .kv > .k{color:var(--rose); font-weight:700}
+.dec-evidence{background:#fbfcfe; font-size:13.5px}
+.dec-revisit{border-left:4px solid var(--slate); background:#fbfcfe}
+.dec-revisit ul{margin:0; padding-left:20px}
+.dec-revisit li{margin:0 0 4px}
+
+/* ---------- 手册页：前置检查 → 步骤（做什么 / 期望输出 / 失败看哪）→ 回滚 ---------- */
+.rb-precheck{border-left:4px solid var(--indigo)}
+.rb-precheck ul{margin:0; padding-left:0; list-style:none}
+.rb-precheck li{position:relative; padding:2px 0 2px 24px; font-size:14px}
+.rb-precheck li::before{content:"☐"; position:absolute; left:2px; top:2px; color:var(--indigo)}
+.rb-steps{list-style:none; margin:0 0 16px; padding:0; counter-reset:rbstep}
+.rb-step{counter-increment:rbstep; padding:0; overflow:hidden}
+.rb-step > .rb-head{display:flex; align-items:baseline; gap:10px; padding:11px 18px; background:#fbfcfe; border-bottom:1px solid var(--line)}
+.rb-step > .rb-head::before{content:counter(rbstep); font-family:var(--mono); font-size:12.5px; font-weight:700; color:#fff; background:var(--indigo); border-radius:6px; padding:0 8px; flex:none}
+.rb-step > .rb-head h3{margin:0; font-size:15.5px; color:var(--ink)}
+.rb-step > .rb-body{padding:12px 18px 8px}
+.rb-do > .k{color:var(--indigo)}
+.rb-expect > .k{color:#047857}
+.rb-fail > .k{color:var(--rose)}
+.rb-rollback{border-left:4px solid var(--amber); background:var(--amber-bg); border-color:var(--amber-line); border-left-color:var(--amber)}
+.rb-rollback h3,.rb-rollback h4{margin:0 0 8px; font-size:15px; color:var(--ink)}
+
+/* ---------- 排障页：症状索引表 → 逐个症状（现象 / 原因 / 检查命令 / 处置）---------- */
+.ts-index{margin:0 0 20px}                        /* 容器：内放 table.tbl，首列放指向 #症状 id 的页内锚点 */
+.ts-index .tbl{margin-bottom:0}
+.ts-index .tbl td:first-child{white-space:nowrap}
+.ts-symptom{scroll-margin-top:16px; border-left:4px solid var(--rose)}
+.ts-symptom > h3{margin:0 0 10px; font-size:16px; color:var(--ink)}
+.ts-phenom > .k{color:var(--rose)}
+.ts-cause > .k{color:var(--amber)}
+.ts-check > .k{color:var(--indigo)}
+.ts-fix > .k{color:#047857}
+
+@media print{.sec{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念</p>
+    <h1>NCCL 与集合通信：路径上变量能碰四件事，其中算法与距离上限不设时由 NCCL 自行选择</h1>
+    <p class="sub">读完你能说清三件事：一次 AllReduce 在 NCCL 里是什么；路径上有哪四件事是变量能碰的，其中哪些官方写明不设时由 NCCL 自行选择；怎样看见 NCCL 选了什么。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>NCCL 的原语是拓扑感知的：算法不设时由它按节点拓扑与架构自动选，P2P、GDR 距离不设时它尝试按架构与环境选一个值；环境变量能碰路径上的四件事：算法、通道、传输、网卡。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认几个词：AllReduce 与 rank 你在 MPI 里见过，其余是 NCCL 选路的刻度</h2>
+    <p class="lead">NCCL 的 API 紧密遵循 MPI 定义的集合通信 API，所以 AllReduce、rank 你已经见过。下面每个词只给名字和一句话，后文在变量出现的地方用到它们。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">AllReduce</span>全体归约</h3>
+        <p>对各设备上的数据做归约（求和、取最小、取最大等），结果放进每个 rank 的接收缓冲区。在训练里被大量使用。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">rank</span>参与者的编号</h3>
+        <p>集合操作里每个参与者一个 rank，集合操作要在每个 rank 上都调用，才算一次完整的操作。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">kernel</span>单个 GPU 内核</h3>
+        <p>NCCL 把每个集合操作做成一个 kernel，通信与计算在里面一起做；传统做法是 CUDA 内存拷贝加做本地归约的 kernel 拼装。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">Ring、Tree</span>算法的名字</h3>
+        <p>环境变量 NCCL_ALGO 可选的算法里有这两个名字。页面只用名字，不展开它们内部怎样传。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">channel</span>通道</h3>
+        <p>NCCL 通信用的通道，数量受变量约束。通道越多，用于通信的 CUDA block（GPU 上的线程块）越多，占用的 GPU 计算资源也越多。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">P2P、SHM、PXN</span>三个传输词</h3>
+        <p>P2P 是 GPU 之间用 CUDA 直接访问（NVLink 或 PCIe）；SHM 是无法做 P2P 时经主机内存；PXN 是经 NVLink 和中间 GPU 使用非本地网卡。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">COLLECTIVE</p>
+    <h2>一次 AllReduce 是所有 rank 一起做的归约，NCCL 把它做成一个 kernel</h2>
+    <p class="lead">先看集合操作本身。官方的定义很短：每个 rank 提供同样大小的数据，AllReduce 做完后，每个 rank 都得到同样的归约结果。k 个 rank 做求和时，每个 rank 提供 N 个值，得到的结果是 out[i] = in0[i] + in1[i] + … + in(k-1)[i]。</p>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th>操作</th><th>每个 rank 最后得到什么</th><th>和 AllReduce 的关系</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>AllReduce</td><td>全部归约结果</td><td>——</td></tr>
+        <tr><td>ReduceScatter</td><td>归约结果的一块，按 rank 序号分，块等大</td><td>ReduceScatter 之后接 AllGather，等价于 AllReduce</td></tr>
+        <tr><td>AllGather</td><td>所有 rank 的数据，按 rank 序号排好</td><td>是上一行 ReduceScatter 之后的那半步</td></tr>
+        <tr><td>Reduce</td><td>只有指定的 root rank 得到归约结果</td><td>Reduce 之后接 Broadcast，等价于 AllReduce</td></tr>
+      </tbody>
+    </table>
+    <p>两条调用规则要记住：集合操作必须在每个 rank 上以相同的数据个数与数据类型调用，否则行为未定义，包括 hang、崩溃、数据损坏；AllGather 的输出按 rank 序号排列，所以会受 rank 到设备映射的影响。NCCL 的原语是拓扑感知的；下一节看环境变量能碰到路径上的哪几件。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PATH</p>
+    <h2>变量碰得到路径上的四件事：算法、通道、传输、网卡；算法、P2P 距离、GDR 距离不设时由 NCCL 自行选择</h2>
+    <p class="lead">环境变量页里和路径有关的变量，管的是四种东西：用哪种算法，开几条通道，两块 GPU 之间用哪种传输，节点之间的网卡怎么用。这个分法是按变量所管的对象归的类，不是官方的分层。图里画两个节点，标出一次数据可能经过的几段，每段旁边是管它的变量。</p>
+    <figure class="fig">
+      <div class="figbox">
+<svg viewBox="0 0 960 350" role="img" aria-label="两个节点之间一次数据可能经过的几段：节点内 GPU 之间、GPU 与网卡之间、节点间的网卡，以及经中间 GPU 使用非本地网卡，各标出管它的 NCCL 变量" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#b45309"/></marker></defs>
+<text x="10" y="20" font-size="13" font-weight="700" fill="#64748b">示意：假设的两个节点，每个节点两块 GPU、两块网卡</text>
+<rect x="10" y="34" width="400" height="262" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="24" y="54" font-size="12" font-weight="700" fill="#64748b">节点 A</text>
+<rect x="550" y="34" width="400" height="262" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="936" y="54" font-size="12" font-weight="700" text-anchor="end" fill="#64748b">节点 B</text>
+<rect x="430" y="120" width="100" height="100" rx="10" fill="#fff" stroke="#94a3b8" stroke-width="1.6"/>
+<text x="480" y="175" font-size="14" font-weight="700" text-anchor="middle" fill="#64748b">网络</text>
+<rect x="40" y="80" width="90" height="36" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.6"/>
+<text x="85" y="103" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU0</text>
+<rect x="290" y="80" width="90" height="36" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.6"/>
+<text x="335" y="103" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU1</text>
+<rect x="40" y="230" width="90" height="36" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.6"/>
+<text x="85" y="253" font-size="13" font-weight="700" text-anchor="middle" fill="#475569">NIC0</text>
+<rect x="290" y="230" width="90" height="36" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.6"/>
+<text x="335" y="253" font-size="13" font-weight="700" text-anchor="middle" fill="#475569">NIC1</text>
+<rect x="830" y="80" width="90" height="36" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.6"/>
+<text x="875" y="103" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU0</text>
+<rect x="580" y="80" width="90" height="36" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.6"/>
+<text x="625" y="103" font-size="13" font-weight="700" text-anchor="middle" fill="#4f46e5">GPU1</text>
+<rect x="830" y="230" width="90" height="36" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.6"/>
+<text x="875" y="253" font-size="13" font-weight="700" text-anchor="middle" fill="#475569">NIC0</text>
+<rect x="580" y="230" width="90" height="36" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.6"/>
+<text x="625" y="253" font-size="13" font-weight="700" text-anchor="middle" fill="#475569">NIC1</text>
+<path d="M130 98 H290" stroke="#0d9488" stroke-width="3" fill="none"/>
+<path d="M670 98 H830" stroke="#0d9488" stroke-width="3" fill="none"/>
+<path d="M335 116 V230 M85 116 V230" stroke="#4f46e5" stroke-width="3" fill="none"/>
+<path d="M625 116 V230 M875 116 V230" stroke="#4f46e5" stroke-width="3" fill="none"/>
+<path d="M380 248 L430 205 M580 248 L530 205" stroke="#475569" stroke-width="3" fill="none"/>
+<path d="M85 266 V284 H455 V220 M875 266 V284 H505 V220" stroke="#0369a1" stroke-width="2.2" stroke-dasharray="6 4" fill="none"/>
+<path d="M85 80 Q210 36 335 80" stroke="#b45309" stroke-width="2.2" stroke-dasharray="5 4" fill="none" marker-end="url(#pa)"/>
+<text x="210" y="116" font-size="11" text-anchor="middle" fill="#0d9488">GPU 之间</text>
+<text x="92" y="178" font-size="11" fill="#4f46e5">GPU 到网卡</text>
+<text x="342" y="178" font-size="11" fill="#4f46e5">GPU 到网卡</text>
+<text x="210" y="46" font-size="11" text-anchor="middle" fill="#b45309">GPU0 的数据交给 GPU1，由 NIC1 发出</text>
+<text x="480" y="236" font-size="11" text-anchor="middle" fill="#475569">节点间的网卡</text>
+<rect x="10" y="306" width="940" height="1" fill="#e2e8f0"/>
+<text x="10" y="326" font-size="11.5" fill="#0d9488" font-weight="700">GPU 之间 P2P 的距离上限　NCCL_P2P_LEVEL</text>
+<text x="330" y="326" font-size="11.5" fill="#4f46e5" font-weight="700">GPU 到网卡的距离门限　NCCL_NET_GDR_LEVEL</text>
+<text x="640" y="326" font-size="11.5" fill="#0369a1" font-weight="700">是否允许换网卡　NCCL_CROSS_NIC</text>
+<text x="10" y="344" font-size="11.5" fill="#b45309" font-weight="700">经 NVLink 与中间 GPU 用非本地网卡（PXN）　NCCL_PXN_DISABLE</text>
+</svg>
+      </div>
+      <figcaption><b>读法：</b>每条线是一次数据可能经过的一段，线的颜色对应图底的变量，线本身不表示方向，只有橙色虚线箭头例外。绿线是节点内两块 GPU 之间；蓝紫线是 GPU 与它旁边网卡之间；灰线是网卡与网络之间，本页不标这一段的变量；蓝色虚线是同一个 ring 或 tree 改用另一块网卡时走的路，是否允许由 NCCL_CROSS_NIC 管；橙色虚线箭头是 PXN 的示意：GPU0 的数据经 NVLink 交给中间的 GPU1，用 GPU1 一侧的网卡 NIC1 发往节点 B。节点 B 是节点 A 的左右镜像。</figcaption>
+    </figure>
+    <table class="tbl nowrap-1">
+      <thead>
+        <tr><th>管什么</th><th>不设变量时</th><th>变量</th><th>要点</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>算法</td><td>NCCL 按节点拓扑与架构自动选</td><td>NCCL_ALGO</td><td>Ring、Tree 自 2.5 起；列表前加 ^ 表示排除；2.24 起 ring 不列时不会隐式回退到 ring，没有别的可用算法时失败</td></tr>
+        <tr><td>通道</td><td>官方只写了这两个变量的作用</td><td>NCCL_MAX_NCHANNELS、NCCL_MIN_NCHANNELS（都自 2.17 起弃用，改用 NCCL_MAX_CTAS、NCCL_MIN_CTAS）</td><td>通道数越少，通信占用的 CUDA block 越少，对 GPU 计算影响越小；增加则可能提升性能，占用更多计算资源</td></tr>
+        <tr><td>传输</td><td>NCCL 按架构与环境尝试选出 P2P 与 GDR 的距离上限</td><td>NCCL_P2P_LEVEL、NCCL_NET_GDR_LEVEL</td><td>前者是使用 P2P 的 GPU 间最大距离，取值如 NVL（经 NVLink 相连）、PHB（同一 NUMA 节点，流量经过 CPU），无法做 P2P 时用 SHM，经主机内存；路径类型的含义见 <a href="note-pcie-topology.html">PCIe 拓扑</a>；后者管 GPU 与网卡之间用不用 GPUDirect RDMA（GDR），见 <a href="note-gdr.html">GPUDirect RDMA</a></td></tr>
+        <tr><td>网卡</td><td>NCCL_CROSS_NIC 默认 2；NCCL_PXN_DISABLE 默认 0，即不禁用</td><td>NCCL_CROSS_NIC、NCCL_PXN_DISABLE、NCCL_P2P_PXN_LEVEL</td><td>见下一节</td></tr>
+      </tbody>
+    </table>
+    <p>前三件都已列了变量，网卡这件有三个变量，下一节展开；再下一节讲怎么看到 NCCL 选了什么。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">NIC</p>
+    <h2>网卡一节：NCCL_CROSS_NIC 怎么设，取决于网络是不是 rail-optimized</h2>
+    <p class="lead">节点有多块网卡（NIC）时，NCCL 倾向在节点间通信时使用相同的 NIC，以适配「每块 NIC 接一台不同的网络交换机」的网络设计，原文括注把这种设计称为 network rail，并说 NCCL 这样做是为了适配它、避免任何流量互相干扰的风险。ring 与 tree 是 NCCL_ALGO 里的两个算法名。NCCL_CROSS_NIC 管的是：同一个 ring 或 tree，是否允许用不同的 NIC。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>NCCL_CROSS_NIC 的三个值</h3>
+        <p>0：同一个 ring/tree 始终用同一块 NIC，避免跨 rail（各节点参与的 GPU 不同时，仍可能跨 NIC）。1：允许同一个 ring/tree 用不同 NIC。2（默认）：尽量用同一块，但换一块性能更好时也允许。</p>
+      </div>
+      <div class="card warn">
+        <h3><span class="n">2</span>取决于网络设计</h3>
+        <p>官方写明，这个设置取决于网络拓扑，尤其是网络是不是 rail-optimized（原文没有定义这个词；取值 0 的说明里提到每块 NIC 一个交换机的 rail，二者的关系是本站的推断）。调优页说，强制跨 NIC 通信可能在未优化的 rail 配置里提升性能，但可能在别的网络上造成拥塞。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">3</span>PXN：借中间 GPU 用非本地网卡</h3>
+        <p>PXN 让节点间通信经 NVLink 与中间 GPU，使用非本地的 NIC。NCCL_PXN_DISABLE（2.12 起）默认 0，设 1 禁用这个机制。NCCL_P2P_PXN_LEVEL 管 send/receive 何时用：0 禁用；1 在目标偏好的 NIC 无法经 PCIe 交换芯片访问时启用；2（默认，2.32.3 版面）总是用，即使 NIC 经 PCIe 交换芯片相连也用，把节点内所有 GPU 的数据存到中间 GPU，以最大化聚合。</p>
+      </div>
+    </div>
+    <p>rail 在训练集群里的含义，见 <a href="01-overview.html">缺口链全貌</a> 的验收关。网络设备与 GPU 的位置关系可以在下一节的 GRAPH 日志里看到。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">OBSERVE</p>
+    <h2>NCCL 选了什么可以直接看：拓扑看 GRAPH，算法与通道看 TUNING，拓扑还能预先给它</h2>
+    <p class="lead">变量不设，不等于看不到结果。官方在日志页与环境变量页里给了三件事可做。</p>
+    <div class="grid g3">
+      <div class="card teal">
+        <h3><span class="n">1</span>拓扑：GRAPH</h3>
+        <p>设 <code>NCCL_DEBUG=INFO</code> 与 <code>NCCL_DEBUG_SUBSYS=GRAPH</code>，可看到 NCCL 如何检测并使用系统拓扑：检测到的 GPU 及其互联，NVLink 与 PCIe 拓扑，网络设备的位置关系。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>算法与通道：TUNING</h3>
+        <p>把子系统换成 <code>TUNING</code>，输出显示所选算法（Ring、Tree 等）、协议选择（Simple、LL、LL128，官方只列名字），以及 channel 与线程配置。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>预先给拓扑：TOPO_FILE</h3>
+        <p><code>NCCL_TOPO_FILE</code>（2.6 起）指定检测前加载的 XML 文件，默认情况下若 <code>/var/run/nvidia-topologyd/virtualTopology.xml</code> 存在就加载它。<code>NCCL_TOPO_DUMP_FILE</code> 把检测后 NCCL 看到的拓扑转储出来。</p>
+      </div>
+    </div>
+    <p>拓扑文件必须描述单台主机的拓扑；多节点 NVLink 系统里，转储出的文件含整个 NVLink 域，不宜不经裁剪直接当拓扑文件用，先裁成单台主机。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">CHEATSHEET</p>
+    <h2>速查：想做的事对应哪个变量，官方在旁边写了什么</h2>
+    <table class="tbl">
+      <thead>
+        <tr><th>想做的事</th><th>变量</th><th>官方的说法</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>看 NCCL 如何检测拓扑</td><td><code>NCCL_DEBUG=INFO</code> 与 <code>NCCL_DEBUG_SUBSYS=GRAPH</code></td><td>显示检测到的 GPU 及互联、NVLink 与 PCIe 拓扑、网络设备位置</td></tr>
+        <tr><td>看算法、协议、channel 与线程配置</td><td><code>NCCL_DEBUG=INFO</code> 与 <code>NCCL_DEBUG_SUBSYS=TUNING</code></td><td>显示所选算法、协议选择、channel 与线程配置</td></tr>
+        <tr><td>限定或排除算法</td><td><code>NCCL_ALGO</code></td><td>默认未设置，按拓扑与架构自动选；前缀 ^ 表示排除</td></tr>
+        <tr><td>约束通道数</td><td><code>NCCL_MAX_NCHANNELS</code>、<code>NCCL_MIN_NCHANNELS</code>（都自 2.17 起弃用）</td><td>改用 NCCL_MAX_CTAS、NCCL_MIN_CTAS；NCCL_MAX_NCHANNELS 与 NCCL_MAX_CTAS 都设时取较低值</td></tr>
+        <tr><td>限制 GPU 间用 P2P 的距离</td><td><code>NCCL_P2P_LEVEL</code></td><td>定义使用 P2P 的 GPU 间最大距离；未指定时 NCCL 按架构与环境尝试选</td></tr>
+        <tr><td>限制 GPU 与网卡间用 GDR 的距离</td><td><code>NCCL_NET_GDR_LEVEL</code></td><td>见 <a href="note-gdr.html">GPUDirect RDMA</a></td></tr>
+        <tr><td>同一个 ring/tree 能不能换网卡</td><td><code>NCCL_CROSS_NIC</code></td><td>取决于网络是否 rail-optimized；默认 2（2.32.3 版面）</td></tr>
+        <tr><td>不让 NCCL 借中间 GPU 走非本地网卡</td><td><code>NCCL_PXN_DISABLE=1</code></td><td>2.12 起；默认 0（2.32.3 版面）</td></tr>
+        <tr><td>预载或导出拓扑</td><td><code>NCCL_TOPO_FILE</code>、<code>NCCL_TOPO_DUMP_FILE</code></td><td>拓扑文件须描述单台主机；多节点 NVLink 的转储要先裁成单台主机</td></tr>
+      </tbody>
+    </table>
+    <p>官方在调优页里列了一组最常见的调优参数（NCCL_MIN_CTAS、NCCL_MAX_CTAS、NCCL_BUFFSIZE、NCCL_CROSS_NIC），并提醒一般不建议在生产环境使用这些变量，因为一个基准场景下的调优收益，可能在别处造成次优设置。清单之外的变量，官方在这一处没有表态。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>取自 NVIDIA NCCL 用户指南，2026-11-30 重新抓取，页眉均标注 NCCL 2.32.3 documentation：概述页、集合操作页、环境变量页、日志页、性能与调优页。变量的 since 与 deprecated 版本以原文为准，默认值写的是该版面上的值，随版本可能变化；算法不设时「自动选」、P2P 与 GDR 距离不设时「尝试选出」，取自环境变量页；通道、网卡等其他变量，官方没有写「不设时由 NCCL 自动选」。</li>
+        <li>官方没有写 Ring 与 Tree 的内部步骤、通道怎样落到具体的 GPU 与网卡、拓扑探测怎样决定环的顺序与网卡选择，页面都不写，只写变量和可观察的日志。「AllReduce 数据如何切分」只写到官方给的等价分解。</li>
+        <li>「四件事」的分类（算法、通道、传输、网卡）是本站按变量所管的对象归的类，不是官方的分层；图中的两节点是假设的示意，不对应任何真实机型，颜色与变量的对应、PXN 里「用 GPU1 一侧的网卡 NIC1」的画法是本站标注；rail-optimized 与每块 NIC 接不同交换机的关系是本站的推断；NIC 一节写 NCCL_CROSS_NIC 与 PXN 两组变量，选哪块网卡的变量（如 NCCL_IB_HCA）本页不写。</li>
+        <li>「Ring、Tree」只当作 NCCL_ALGO 里的名字使用；NCCL_ALGO 表里的 Collnet 系列、NVLS、PAT 与 NCCL_PROTO 不展开。</li>
+        <li>NCCL_NET_GDR_LEVEL 的取值与路径类型见 <a href="note-gdr.html">GPUDirect RDMA</a>；PCIe 树与距离见 <a href="note-pcie-topology.html">PCIe 拓扑</a>。本页没有任何性能数字，没有实测。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
+</main>
+</body>
+</html>
