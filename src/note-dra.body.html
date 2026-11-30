@@ -226,7 +226,12 @@
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>依据取自 Kubernetes 官方文档五页，2026-11-30 取用：《Dynamic Resource Allocation》概念页、《How DRA Works》页、《Allocate Devices to Workloads with DRA》任务页、《Set Up DRA in a Cluster》任务页、《Device Plugins》页。</li>
+        <li>以下资料均为 2026-11-30 取用：Kubernetes 文档取 v1.37（页面导航的版本选择器标出的当前版本）。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/resource-management/dynamic-resource-allocation/">《Dynamic Resource Allocation》概念页</a>：DRA 是什么、稳定版自 v1.35 起（首次可用于 v1.30）、设备类与 CEL 按属性过滤、多个容器或 Pod 共享同一份申领，以及和 device plugin 在共享、过滤上的差别。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/resource-management/dynamic-resource-allocation/how-dra-works/">《How DRA Works》</a>：驱动建 ResourceSlice、管理员装驱动、运维者写申领或申领模板，调度器逐个 Pod 匹配并回写申领，再在节点上由驱动与 kubelet 协调的先后；预先设置 spec.nodeName 的 Pod 绕过调度器时的处理。</li>
+        <li><a href="https://kubernetes.io/docs/tasks/configure-pod-container/assign-resources/allocate-devices-dra/">《Allocate Devices to Workloads with DRA》任务页</a>：手动建申领与用申领模板各适合什么情况、Pod 在 spec.resourceClaims 里引用申领的写法，以及使用前提（服务端 v1.34 以上等）。</li>
+        <li><a href="https://kubernetes.io/docs/tasks/configure-pod-container/assign-resources/set-up-dra-cluster/">《Set Up DRA in a Cluster》任务页</a>：管理员一侧的设置：启用 DRA，按需再启用额外的 DRA API 组，用 kubectl 取 deviceclasses 验证；装驱动后再取 resourceslices 验证；DRA 整体是 stable，部分方面可能仍是 alpha 或 beta。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/">《Device Plugins》</a>：device plugin 的设备按整数申请、不可超售、不能在容器之间共享，用来对照 DRA 的申领方式。</li>
         <li>官方没写：DRA 与 device plugin 替代还是并存；ResourceClaim 与 DeviceClass 没有定义句，这里按谁创建、做什么来写；调度器与驱动、kubelet 之间谁调用谁，文档只写通过 gRPC 协调。</li>
         <li>本站归纳：Pod 引用一份申领、还是在每个容器请求里写数量，这一分法是这一页的枢纽；「声明一侧」与「供给一侧」的分法，以及五步的先后，都是本站的讲述顺序，官方没有给出这个划分。</li>
         <li>文中的设备类、申领与设备数量都是示例假设；官方示例里的名字与数字不写。</li>
