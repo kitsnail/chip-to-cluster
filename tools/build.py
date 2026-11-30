@@ -6,7 +6,8 @@
     python3 -I tools/build.py 01-overview     # 指定页面（可多个）
     python3 -I tools/build.py --out /tmp/x    # 输出到别处（用于 cmp 校验可复现）
 
-产物自包含：CSS 内联，零 <script>、零外链。页间用相对路径链接。
+产物自包含：CSS 内联，零 <script>、零外部资源（不取任何站外内容）。页间用相对路径链接。
+唯一例外（ADR-0016）：页脚 <footer> 里的 <a href="https://…"> 原始资料链接，只是可点击的出处，不加载任何东西。
 守卫的行为由 tools/test_build.py 钉住（npm test），改守卫先改测试。
 src/<页名>.extra.css 存在则内联在 base.css 之后。
 路径全部相对本脚本解析；构建不写时间戳、不依赖遍历顺序，输出逐字节可复现。
@@ -389,6 +390,10 @@ def head_meta(name, pg):
 #      无引号、等号两侧有空格、协议相对 //、srcset、字符引用、反斜杠、行内 style 等。
 # 已知边界：只认 data: 与 mailto: 两种非站内 scheme；CSS 只检查 url()、@import、
 # image-set() 里的字符串，不是完整的 CSS 解析器。
+#
+# 唯一例外（ADR-0016）：<footer> 里的 <a href="https://…">，即页脚「来源与口径」的原始资料链接。
+# 只放开 a 的 href，只认严格的 https:// 且值里不含空白、反斜杠、引号与尖括号；
+# 页脚里的 src、ping、样式、http://、协议相对 // 等照旧拦，页脚外的任何站外链接也照旧拦。
 
 LITERAL_BANNED = ('<script', 'href="http', 'src="http', "href='http", "src='http",
                   'url(http', '@import')
@@ -402,6 +407,14 @@ URL_ATTRS = {'href', 'src', 'action', 'formaction', 'poster', 'data', 'backgroun
 SRCSET_ATTRS = {'srcset', 'imagesrcset'}
 
 ALLOWED_SCHEMES = {'data', 'mailto'}
+# 页脚里允许的出处链接：严格 https://，浏览器与脚本对它的解析不会有分歧
+SOURCE_LINK = re.compile(r'https://[^\s\\<>"\'`]+')
+# 这些元素里的 <footer> 浏览器不会当页脚（文本、外来元素、惰性内容），词法扫描却看得见标签，
+# 所以它们之内出现的 <footer> 不计入页脚（宁可误拦，不可放过）。
+OPAQUE_TAGS = {'textarea', 'title', 'xmp', 'noembed', 'noframes', 'plaintext', 'noscript',
+               'template', 'select', 'svg', 'math'}
+FOOTER_BLOCK = re.compile(r'<footer\b.*?</footer\s*>', re.I | re.S)
+FOOTER_LINK_LITERAL = re.compile(r'(<a\s[^>]*?\bhref\s*=\s*["\'])https://', re.I)
 SCHEME = re.compile(r'^([a-z][a-z0-9+.\-]*):')
 CSS_URL = re.compile(r'url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)]*))\s*\)', re.I)
 CSS_IMAGE_SET = re.compile(r'image-set\(([^)]*)\)', re.I)
@@ -443,6 +456,8 @@ class _Guard(HTMLParser):
         super().__init__(convert_charrefs=True)  # 属性值已解开字符引用
         self.found = []
         self._style = None  # 正在读取的 <style> 的文本
+        self._footer = 0    # 当前嵌套在几层 <footer> 里
+        self._opaque = 0    # 当前嵌套在几层 OPAQUE_TAGS 里
 
     def _add(self, msg):
         line, _ = self.getpos()
@@ -451,6 +466,10 @@ class _Guard(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in BANNED_TAGS:
             self._add(f'<{tag}> 标签')
+        if tag == 'footer' and self._opaque == 0:
+            self._footer += 1
+        if tag in OPAQUE_TAGS:
+            self._opaque += 1
         if tag == 'style':
             self._style = []
         attrs = [(k, v if v is not None else '') for k, v in attrs]
@@ -459,7 +478,9 @@ class _Guard(HTMLParser):
             if k.startswith('on'):
                 self._add(f'事件处理属性 {k}（等同脚本）')
             elif k in URL_ATTRS or k.endswith(':href'):
-                if is_external(v):
+                if tag == 'a' and k == 'href' and self._footer > 0 and SOURCE_LINK.fullmatch(v):
+                    pass  # 页脚里的出处链接（ADR-0016）
+                elif is_external(v):
                     self._add(f'<{tag} {k}> 指向站外或可执行的 URL（{v}）')
             elif k in SRCSET_ATTRS:
                 for cand in v.split(','):
@@ -485,6 +506,10 @@ class _Guard(HTMLParser):
             self._style.append(data)
 
     def handle_endtag(self, tag):
+        if tag == 'footer':
+            self._footer = max(0, self._footer - 1)
+        if tag in OPAQUE_TAGS:
+            self._opaque = max(0, self._opaque - 1)
         if tag == 'style' and self._style is not None:
             for msg in css_violations(''.join(self._style)):
                 self._add(f'<style>：{msg}')
@@ -493,7 +518,10 @@ class _Guard(HTMLParser):
 
 def find_violations(page_html):
     """返回违反自包含约束的描述列表；空列表表示通过。"""
-    low = page_html.lower()
+    # 第 1 层字面子串：页脚里 <a href="https:// 的出处链接先抹掉再查，其余写法照旧；
+    # 第 2 层的解析会按真实的 <footer> 嵌套再判一次，所以这里抹多了也放不过不该放的。
+    masked = FOOTER_BLOCK.sub(lambda m: FOOTER_LINK_LITERAL.sub(r'\1#', m.group(0)), page_html)
+    low = masked.lower()
     found = [f'含字面量 {pat}' for pat in LITERAL_BANNED if pat in low]
     guard = _Guard()
     guard.feed(page_html)

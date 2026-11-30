@@ -4,8 +4,8 @@
 用法:
     python3 -I tools/test_build.py          # 或 npm test
 
-守卫是「零 <script>、零外链」承诺的执行者，所以这里的每个反例都是一种
-「看起来没写外链、实际会让浏览器去取外部资源」的写法。反例漏拦即测试失败。
+守卫是「零 <script>、零外部资源」承诺的执行者（ADR-0016：页脚「来源与口径」里的 https 链接是唯一例外），
+所以这里的每个反例都是一种「看起来没写外链、实际会让浏览器去取外部资源」的写法。反例漏拦即测试失败。
 """
 import importlib.util
 import pathlib
@@ -105,6 +105,82 @@ class BodyBlocked(GuardCase):
         for label, body in self.CASES.items():
             with self.subTest(label):
                 self.assertBlocked(body=body)
+
+
+def footer(inner):
+    """页脚「来源与口径」的最小骨架，链接放在里面。"""
+    return f'<footer><h4>来源与口径</h4><ul><li>{inner}</li></ul></footer>'
+
+
+class FooterLinks(GuardCase):
+    """ADR-0016：只有页脚内的 https 链接可以指向站外，其余外部引用照旧拦。"""
+
+    ALLOWED = {
+        '页脚内 https 链接': footer('<a href="https://kubernetes.io/docs/a/">《A》</a>'),
+        '页脚内多条链接': footer('<a href="https://a.example/x">A</a>；<a href="https://b.example/y#z">B</a>'),
+        '页脚内带 rel': footer('<a href="https://a.example/x" rel="noopener noreferrer">A</a>'),
+        '页脚内无引号 href': footer('<a href=https://a.example/x>A</a>'),
+        '页脚内标签大写': '<FOOTER><A HREF="https://a.example/x">A</A></FOOTER>',
+        '页脚内站内链接照常': footer('<a href="note-roce.html">r</a>'),
+        '页脚内纯文本网址': footer('<code>https://a.example/x</code>'),
+        '页脚内有已闭合的 svg 后接链接': footer('<svg role="img"><title>t</title></svg><a href="https://a.example/x">A</a>'),
+    }
+
+    BLOCKED = {
+        '页脚外的 https 链接': '<p><a href="https://a.example/x">A</a></p>',
+        '页脚关闭之后的链接': footer('<a href="a.html">a</a>') + '<p><a href="https://a.example/x">A</a></p>',
+        '页脚前的链接': '<p><a href="https://a.example/x">A</a></p>' + footer('x'),
+        '页脚里的 http 链接': footer('<a href="http://a.example/x">A</a>'),
+        '页脚里的协议相对链接': footer('<a href="//a.example/x">A</a>'),
+        '页脚里的 javascript 链接': footer('<a href="javascript:alert(1)">A</a>'),
+        '页脚里的 ftp 链接': footer('<a href="ftp://a.example/x">A</a>'),
+        '页脚里大写协议 http': footer('<a href="HTTP://a.example/x">A</a>'),
+        '页脚里 https 夹制表符': footer('<a href="htt\tps://a.example/x">A</a>'),
+        '页脚里 https 开头带空格': footer('<a href=" https://a.example/x">A</a>'),
+        '页脚里 https 用反斜杠': footer('<a href="https:\\\\a.example/x">A</a>'),
+        '页脚里的 img src': footer('<img src="https://a.example/a.png" alt="">'),
+        '页脚里的 link': footer('<link rel="stylesheet" href="https://a.example/a.css">'),
+        '页脚里的 area href': footer('<area href="https://a.example/x">'),
+        '页脚里的 form action': footer('<form action="https://a.example/post"></form>'),
+        '页脚里的 ping': footer('<a href="https://a.example/x" ping="https://b.example/p">A</a>'),
+        '页脚里的 srcset': footer('<img src="a.png" srcset="https://a.example/c.png 2x">'),
+        '页脚里的 iframe': footer('<iframe src="https://a.example/"></iframe>'),
+        '页脚里的 script': footer('<script>1</script>'),
+        '页脚里的事件处理属性': footer('<a href="https://a.example/x" onclick="alert(1)">A</a>'),
+        '页脚里的行内 style url': footer('<a href="https://a.example/x" style="background:url(https://b.example/a.png)">A</a>'),
+        '页脚里的 meta refresh': footer('<meta http-equiv="refresh" content="0; url=https://a.example/">'),
+        '页脚里的 svg use 外链': footer('<svg><use href="https://a.example/i.svg#x"></use></svg>'),
+        '页脚里的 xlink:href 外链': footer('<svg><use xlink:href="https://a.example/i.svg#x"></use></svg>'),
+        # 审查发现的绕过：这些元素里的 <footer> 浏览器不当页脚，词法扫描却会当成页脚
+        **{f'{tag} 里的 footer 不算页脚':
+           f'<{tag}><footer></{tag}><p><a href="https://a.example/x">A</a></p></footer>'
+           for tag in ('textarea', 'title', 'noscript', 'xmp', 'noembed', 'noframes',
+                       'template', 'select', 'svg', 'math')},
+        'template 里关闭又在外面开': '<template><footer></template><p><a href="https://a.example/x">A</a></p></footer>',
+    }
+
+    def test_footer_https_links_pass(self):
+        for label, body in self.ALLOWED.items():
+            with self.subTest(label):
+                out = self.render(body=body)
+                self.assertIn(body, out)
+
+    def test_everything_else_is_still_blocked(self):
+        for label, body in self.BLOCKED.items():
+            with self.subTest(label):
+                self.assertBlocked(body=body)
+
+    def test_css_cannot_use_the_footer_exception(self):
+        # 样式表里的外部引用与页脚是否有链接无关，照旧拦
+        self.assertBlocked(body=footer('<a href="https://a.example/x">A</a>'),
+                           base_css='p{background:url(https://b.example/a.png)}')
+
+    def test_templates_keep_footer_without_external_links(self):
+        # 模板里的页脚注释只是说明，模板自己不带外链
+        for path in sorted((REPO / 'src' / '_templates').glob('*.body.html')):
+            with self.subTest(path.name):
+                text = re.sub(r'<!--.*?-->', '', path.read_text(encoding='utf-8'), flags=re.S)
+                self.assertEqual(build.find_violations(text), [])
 
 
 class CssBlocked(GuardCase):

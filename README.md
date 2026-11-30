@@ -2,7 +2,7 @@
 
 从芯片到集群：AI 算力与 Kubernetes 生态的个人技术研究总结。线上：<https://chip-to-cluster.kitsnail87.workers.dev>
 
-站点是**自包含单文件 HTML**：CSS 内联，零 `<script>`、零外链，每页脱离服务器也能直接打开。
+站点是**自包含单文件 HTML**：CSS 内联，零 `<script>`、零外部资源（唯一例外：页脚「来源与口径」里的 https 出处链接，见 ADR-0016），每页脱离服务器也能直接打开。
 
 ## 本地构建
 
