@@ -73,6 +73,8 @@ PAGES = {
                         'AllReduce 这类集合操作在 NCCL 里是什么，环境变量能碰路径上的哪四件事，以及怎样看见 NCCL 选了什么'),
     'note-switch-topology': Page('交换机拓扑：包先上行再下行，路由保证无环的前提一破，等待环就可能出现', 'leaf', '01-overview', 'backend',
                         'fat-tree 把交换机分成哪几层，节点上的网卡有哪两种接法，up-down 路由为什么不成环、哪些情形会打破它'),
+    'note-device-plugin': Page('设备插件：设备先向 kubelet 注册，Pod 才有名字可申请', 'leaf', '02-accelerator', 'dp',
+                        '设备插件怎样向 kubelet 注册、kubelet 怎样把设备通告成节点上的名字和数、Pod 申请后设备怎样交到容器、设备坏了可分配数怎样变'),
     '404':         Page('404 · 页面不存在', 'aux', None, None, '',
                         '这一页不存在：链接可能写错，或这一页还没写。'),
 }

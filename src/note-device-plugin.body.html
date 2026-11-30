@@ -1,0 +1,308 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念</p>
+    <h1>设备先经 kubelet，Pod 才有名字可申请</h1>
+    <p class="sub">这一页回答三件事：设备插件怎样向 kubelet 登记；kubelet 怎样把它变成节点上的名字和数；Pod 在 <code>limits</code> 里按名字申请时，设备怎样交到容器手里。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>插件登记设备，kubelet 通告数量，Pod 在 <code>limits</code> 里按名字申请。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认四个词</h2>
+    <p class="lead">后文每个词都在被需要的地方再展开一次，这里只给名字和一句话。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">device plugin</span>设备插件</h3>
+        <p>把节点上的硬件通告给 kubelet 的框架，目标是 GPU、高性能网卡、FPGA、InfiniBand 适配器这类可能需要厂商特定初始化的计算资源。它是加速器接入链条中的一道缺口，见 <a href="02-accelerator.html#dp">加速器与设备接入</a>。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">extended resource</span>扩展资源</h3>
+        <p>kubernetes.io 域名之外的完全限定资源名，形如 <code>vendor-domain/resourcetype</code>，示例中 NVIDIA GPU 叫 <code>nvidia.com/gpu</code>。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">capacity / allocatable</span>总量与可分配量</h3>
+        <p>capacity 是节点拥有的资源总量，allocatable 是节点上可被普通 Pod 使用的量；调度器看的是 allocatable。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">Allocate</span>分配</h3>
+        <p>设备插件的一个接口，在容器创建期间被调用。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>硬件要变成可申请的资源，先得让 kubelet 认识它</h2>
+    <p class="lead">设想一个节点装了某厂商的加速卡，示例假设其中有 2 块健康设备。用户想在 Pod 的 <code>limits</code> 里写 <code>hardware-vendor.example/foo: 2</code>。这个名字从哪来？插件把设备交给 kubelet；API Server 里看到的，是 kubelet 报上来的名字和数。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 580" role="img" aria-label="设备插件与 kubelet、API Server、容器运行时之间的四类动作：注册、通告、分配、健康，每行一步，自上而下大致按流程排列；箭头与线段的含义见图注" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="d55a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="0" y="76" width="1000" height="90" fill="#4f46e5" fill-opacity="0.08"/>
+<rect x="0" y="176" width="1000" height="120" fill="#0d9488" fill-opacity="0.08"/>
+<rect x="0" y="306" width="1000" height="156" fill="#b45309" fill-opacity="0.08"/>
+<rect x="0" y="472" width="1000" height="90" fill="#475569" fill-opacity="0.08"/>
+<line x1="220" y1="56" x2="220" y2="572" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="440" y1="56" x2="440" y2="572" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="660" y1="56" x2="660" y2="572" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="880" y1="56" x2="880" y2="572" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/>
+<rect x="145" y="20" width="150" height="36" rx="8" fill="#475569"/>
+<text x="220" y="43" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">设备插件</text>
+<rect x="365" y="20" width="150" height="36" rx="8" fill="#475569"/>
+<text x="440" y="43" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">kubelet</text>
+<rect x="585" y="20" width="150" height="36" rx="8" fill="#475569"/>
+<text x="660" y="43" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">API Server</text>
+<rect x="805" y="20" width="150" height="36" rx="8" fill="#475569"/>
+<text x="880" y="43" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">容器运行时</text>
+
+<circle cx="30" cy="98" r="11" fill="#4f46e5"/>
+<text x="30" y="103" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="52" y="103" font-size="13" font-weight="700" fill="#4f46e5">注册</text>
+<circle cx="30" cy="198" r="11" fill="#0d9488"/>
+<text x="30" y="203" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="52" y="203" font-size="13" font-weight="700" fill="#0d9488">通告</text>
+<circle cx="30" cy="328" r="11" fill="#b45309"/>
+<text x="30" y="333" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="52" y="333" font-size="13" font-weight="700" fill="#b45309">分配</text>
+<circle cx="30" cy="494" r="11" fill="#475569"/>
+<text x="30" y="499" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text x="52" y="499" font-size="13" font-weight="700" fill="#475569">健康</text>
+
+<line x1="226" y1="130" x2="434" y2="130" stroke="#475569" stroke-width="1.5" marker-end="url(#d55a)"/>
+<text x="330" y="112" font-size="12" fill="#0f172a" text-anchor="middle">socket 名、API 版本</text>
+<text x="330" y="126" font-size="12" fill="#0f172a" text-anchor="middle" dy="0">ResourceName</text>
+
+<line x1="226" y1="220" x2="434" y2="220" stroke="#475569" stroke-width="1.5" marker-end="url(#d55a)"/>
+<text x="330" y="212" font-size="12" fill="#0f172a" text-anchor="middle">设备列表</text>
+<line x1="446" y1="270" x2="654" y2="270" stroke="#475569" stroke-width="1.5" marker-end="url(#d55a)"/>
+<text x="550" y="262" font-size="12" fill="#0f172a" text-anchor="middle">节点状态更新</text>
+
+<line x1="226" y1="340" x2="434" y2="340" stroke="#475569" stroke-width="1.5"/>
+<text x="330" y="318" font-size="12" fill="#0f172a" text-anchor="middle">Allocate</text>
+<text x="330" y="332" font-size="12" fill="#0f172a" text-anchor="middle">（容器创建期间）</text>
+<line x1="226" y1="390" x2="434" y2="390" stroke="#475569" stroke-width="1.5" marker-end="url(#d55a)"/>
+<text x="330" y="382" font-size="12" fill="#0f172a" text-anchor="middle">AllocateResponse</text>
+<line x1="446" y1="440" x2="874" y2="440" stroke="#475569" stroke-width="1.5" marker-end="url(#d55a)"/>
+<text x="660" y="432" font-size="12" fill="#0f172a" text-anchor="middle">运行时配置</text>
+
+<line x1="226" y1="505" x2="434" y2="505" stroke="#475569" stroke-width="1.5" marker-end="url(#d55a)"/>
+<text x="330" y="497" font-size="12" fill="#0f172a" text-anchor="middle">设备状态变化</text>
+<line x1="446" y1="545" x2="654" y2="545" stroke="#475569" stroke-width="1.5" marker-end="url(#d55a)"/>
+<text x="550" y="537" font-size="12" fill="#0f172a" text-anchor="middle">allocatable 变少</text>
+</svg></div>
+      <figcaption><b>读法：</b>四列是四个角色，一行是一步，从上往下大致按流程排列（第 4 行健康在设备运行期间随时可能发生）。第 2 行有两根箭头：插件先把设备列表给 kubelet，再由 kubelet 写进节点状态。第 3 行的 Allocate 是一条没有箭头的线：文档没写谁调用谁，只写了它在容器创建期间被调用。</figcaption>
+    </figure>
+    <p>所以第一步是让 kubelet 知道有这个插件、它管什么设备。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">REGISTER</p>
+    <h2>插件要先把服务立起来，再向 kubelet 注册</h2>
+    <p class="lead">第一步，先让 kubelet 知道有这么一个插件、它要通告哪类资源。这一步从注册开始。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>起服务</h3>
+        <p>插件在 <code>/var/lib/kubelet/device-plugins/</code> 下以 Unix socket 启动一个 gRPC 服务。这个路径是写死的，不受 kubelet 的 <code>--root-dir</code> 影响。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>注册</h3>
+        <p>插件通过 <code>/var/lib/kubelet/device-plugins/kubelet.sock</code> 这个 socket，找到 kubelet 导出的注册入口（Registration gRPC 服务），向它注册自己。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>注册时发送的三样东西</h3>
+        <p>Unix socket 名、所基于的 Device Plugin API 版本，以及想通告的资源名（ResourceName）。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>资源名的格式</h3>
+        <p>ResourceName 遵循扩展资源的命名方式 <code>vendor-domain/resourcetype</code>。示例中，NVIDIA GPU 通告为 <code>nvidia.com/gpu</code>。</p>
+      </div>
+    </div>
+    <p>顺序要紧：插件必须先开始提供 gRPC 服务，再向 kubelet 注册，注册才能成功。注册时需要发送的是这三样；设备清单在注册成功之后才发给 kubelet。</p>
+    <p>kubelet 手里有了名字和设备清单，下一步就是报给 API Server。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ADVERTISE</p>
+    <h2>kubelet 把清单变成节点状态里的名字和数</h2>
+    <p class="lead">kubelet 拿到清单之后，把它通告给 API Server，节点状态里便多出这类资源。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>经节点状态通告</h3>
+        <p>注册成功后，kubelet 把设备插件管理的资源作为节点状态更新的一部分，通告给 API Server。文档示例中，插件注册 <code>hardware-vendor.example/foo</code> 并报告 2 个健康设备后，节点被更新为有 2 个「Foo」。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>扩展资源的名字</h3>
+        <p>注册时的资源名按扩展资源的命名方式：<code>kubernetes.io</code> 域名之外的完全限定名。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>数量只能是整数</h3>
+        <p>API Server 把扩展资源的数量限制为整数。VF 怎么被登记成这样的资源，见 <a href="note-sriov.html">SR-IOV 页</a>。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>capacity 与 allocatable</h3>
+        <p>capacity 是节点拥有的总量，allocatable 是普通 Pod 可用的量。调度器判断放不放得下，看的是 allocatable。</p>
+      </div>
+    </div>
+    <p>Pod 要用设备时，在 <code>spec.containers[].resources.limits</code> 里把资源名作为键写上，即可申请。Pod 申请之后，设备怎样交到容器？</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">ALLOCATE</p>
+    <h2>Pod 起来时，设备经 Allocate 交到容器</h2>
+    <p class="lead">kubelet 把名字和数登记到节点上之后，Pod 在 <code>resources.limits</code> 里写下资源名，设备怎样交到容器手里？</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>调用时机与插件的工作</h3>
+        <p><b>Allocate</b> 在容器创建期间被调用，让插件执行设备相关操作，并告诉 kubelet 怎样让设备在容器里可用。插件的 gRPC 服务处理这个请求，期间可以做设备相关的准备，例如 GPU 清理。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">2</span>成功时返回什么，交给谁</h3>
+        <p>操作成功，插件返回 <b>AllocateResponse</b>，其中含访问已分配设备的容器运行时配置，它含零个或多个 ContainerAllocateResponse 对象。kubelet 把这些信息传给容器运行时。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>配置里能改什么</h3>
+        <p>插件定义要对容器定义做的修改，包括注解（annotations）、设备节点（device nodes）、环境变量、挂载（mounts），以及完全限定 CDI 设备名。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">4</span>可选调用一：偏好的分配（GetPreferredAllocation）</h3>
+        <p>它返回一组偏好的分配。该结果不保证是最终分配，只是在可能时帮 devicemanager 做更明智的决定。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">5</span>可选调用二：PreStartContainer</h3>
+        <p>若插件在注册阶段声明了它，则在每个容器启动前被调用。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">6</span>两个可选调用可以不实现</h3>
+        <p>插件不必为两者提供有用实现。kubelet 总会先调 <b>GetDevicePluginOptions</b>，看插件声明了哪些可选函数。</p>
+      </div>
+    </div>
+    <p>容器拿到设备之后，设备在使用中出故障，节点上的数字会怎么变。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">HEALTH</p>
+    <h2>设备坏了，kubelet 减少的是 allocatable，capacity 不变</h2>
+    <p class="lead">前面都是设备在用着的时候。设备坏了，节点上还能用几块就得变，改的是节点上的哪个数。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 400" role="img" aria-label="一个设备被标记为 unhealthy 前后，节点状态的对比：capacity 仍为 4，allocatable 从 4 减为 3，被拿掉的一块画成红色虚线空框" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="d55b" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+
+<text x="210" y="52" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">标记之前</text>
+<text x="790" y="52" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">标记之后</text>
+
+<rect x="40" y="70" width="340" height="250" rx="12" fill="#fff" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="60" y="98" font-size="13" fill="#94a3b8">节点状态</text>
+<text x="60" y="130" font-size="13" fill="#0f172a">capacity（节点拥有的总量）</text>
+<rect x="60" y="142" width="52" height="40" rx="4" fill="#4f46e5" stroke="#4f46e5" stroke-width="1"/>
+<rect x="126" y="142" width="52" height="40" rx="4" fill="#4f46e5" stroke="#4f46e5" stroke-width="1"/>
+<rect x="192" y="142" width="52" height="40" rx="4" fill="#4f46e5" stroke="#4f46e5" stroke-width="1"/>
+<rect x="258" y="142" width="52" height="40" rx="4" fill="#4f46e5" stroke="#4f46e5" stroke-width="1"/>
+<text x="60" y="212" font-size="13" fill="#0f172a">allocatable（可被普通 Pod 使用的量）</text>
+<rect x="60" y="224" width="52" height="40" rx="4" fill="#0d9488" stroke="#0d9488" stroke-width="1"/>
+<rect x="126" y="224" width="52" height="40" rx="4" fill="#0d9488" stroke="#0d9488" stroke-width="1"/>
+<rect x="192" y="224" width="52" height="40" rx="4" fill="#0d9488" stroke="#0d9488" stroke-width="1"/>
+<rect x="258" y="224" width="52" height="40" rx="4" fill="#0d9488" stroke="#0d9488" stroke-width="1"/>
+
+<line x1="392" y1="195" x2="608" y2="195" stroke="#475569" stroke-width="8" marker-end="url(#d55b)"/>
+<text x="500" y="168" font-size="14" font-weight="700" fill="#0f172a" text-anchor="middle">一个设备被标记为</text>
+<text x="500" y="188" font-size="14" font-weight="700" fill="#0f172a" text-anchor="middle">unhealthy</text>
+
+<rect x="620" y="70" width="340" height="250" rx="12" fill="#fff" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="640" y="98" font-size="13" fill="#94a3b8">节点状态</text>
+<text x="640" y="130" font-size="13" fill="#0f172a">capacity（节点拥有的总量）</text>
+<rect x="640" y="142" width="52" height="40" rx="4" fill="#4f46e5" stroke="#4f46e5" stroke-width="1"/>
+<rect x="706" y="142" width="52" height="40" rx="4" fill="#4f46e5" stroke="#4f46e5" stroke-width="1"/>
+<rect x="772" y="142" width="52" height="40" rx="4" fill="#4f46e5" stroke="#4f46e5" stroke-width="1"/>
+<rect x="838" y="142" width="52" height="40" rx="4" fill="#4f46e5" stroke="#4f46e5" stroke-width="1"/>
+<text x="640" y="212" font-size="13" fill="#0f172a">allocatable（可被普通 Pod 使用的量）</text>
+<rect x="640" y="224" width="52" height="40" rx="4" fill="#0d9488" stroke="#0d9488" stroke-width="1"/>
+<rect x="706" y="224" width="52" height="40" rx="4" fill="#0d9488" stroke="#0d9488" stroke-width="1"/>
+<rect x="772" y="224" width="52" height="40" rx="4" fill="#0d9488" stroke="#0d9488" stroke-width="1"/>
+<rect x="838" y="224" width="52" height="40" rx="4" fill="#fff" stroke="#b91c1c" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="864" y="284" font-size="12" fill="#b91c1c" text-anchor="middle">变少 1 块</text>
+
+<text x="620" y="346" font-size="13" fill="#475569">已分配给故障设备的 Pod 仍分配给它</text>
+<text x="500" y="386" font-size="12" fill="#94a3b8" text-anchor="middle">数字是示例假设，只为说明哪个数变、哪个不变</text>
+</svg></div>
+      <figcaption><b>读法：</b>左右两栏分别是标记 unhealthy（不健康）之前与之后，每栏看 capacity 和 allocatable。示例假设：之前两个都是 4；之后 capacity 仍是 4，allocatable 变成 3。</figcaption>
+    </figure>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>插件报，注册之后一直盯着</h3>
+        <p>注册成功后，插件进入服务模式，持续监控设备健康。设备状态一变，就通过 ListAndWatch（返回设备列表的流）报告：状态变化或设备消失时返回新列表；设备故障或被关闭时，用 ListAndWatchResponse 通知 kubelet。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>kubelet 减少 allocatable，capacity 不变</h3>
+        <p>设备一旦被标为 unhealthy，kubelet 减少该资源在节点上的 allocatable，使它反映可用于调度新 Pod 的设备数。capacity 不变。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>已分到的 Pod 继续被分给它</h3>
+        <p>分配给故障设备的 Pod 继续被分配给该设备，依赖该设备的代码通常会开始失败。若 restartPolicy（Pod 的重启策略）不是 Always，Pod 可能进入 Failed 阶段；否则可能进入崩溃循环。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>新字段直接报容器的设备健康</h3>
+        <p>ResourceHealthStatus 特性门控（feature gate，可开关的功能开关）自 v1.36 起 beta 且默认开启，启用时容器状态里多出 allocatedResourcesStatus 字段，报告分配给该容器的每个设备的健康；每条记录可带一个可选的 message 字段。</p>
+      </div>
+    </div>
+    <p>所以设备坏了，节点上的可分配数由 kubelet 减少，已分到它的 Pod 仍分给这块设备。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">REFERENCE</p>
+    <h2>接口一共五个调用：ListAndWatch 返回设备列表的流，Allocate 在容器创建期间被调用</h2>
+    <p class="lead">插件侧的调用都在 DevicePlugin 接口里；注册走的是 kubelet 的 Registration 服务，不在其中。这里把五个 rpc（远程过程调用）摆在一起。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th>调用</th><th>干什么</th></tr></thead>
+      <tbody>
+        <tr><td>GetDevicePluginOptions</td><td>kubelet 总会先调它，查看插件有哪些可选函数</td></tr>
+        <tr><td>ListAndWatch</td><td>返回设备列表的流；设备状态变化或设备消失时，返回新的列表</td></tr>
+        <tr><td>Allocate</td><td>容器创建期间被调用，告诉 kubelet 怎样让设备在容器里可用；插件还负责处理它的 gRPC 请求</td></tr>
+        <tr><td>GetPreferredAllocation</td><td>返回一组偏好的分配；结果不保证是最终分配</td></tr>
+        <tr><td>PreStartContainer</td><td>若插件在注册阶段声明了它，则在每个容器启动前被调用</td></tr>
+      </tbody>
+    </table>
+    <p>插件装到节点上，还要注意下面这些部署事项。</p>
+    <table class="tbl nowrap-1">
+      <thead><tr><th>事项</th><th>文档怎么说</th></tr></thead>
+      <tbody>
+        <tr><td>部署方式</td><td>可以作为 DaemonSet、节点操作系统的软件包或手动部署</td></tr>
+        <tr><td>目录权限</td><td>规范目录 /var/lib/kubelet/device-plugins 需要特权访问，因此插件必须在特权安全上下文中运行</td></tr>
+        <tr><td>kubelet 重启</td><td>插件应能检测到 kubelet 重启并向新的 kubelet 实例重新注册；新 kubelet 启动时会删除该目录下已有的所有 Unix socket。插件可以监控自己的 socket 是否被删除，并在发生时重新注册</td></tr>
+        <tr><td>稳定性</td><td>页面标注 Stable since Kubernetes v1.26；Device Manager 组件已 GA，但 device plugin API 不稳定</td></tr>
+      </tbody>
+    </table>
+    <p>这是<a href="02-accelerator.html#dp">加速器与设备接入</a>里设备进到 Pod 的第三道缺口；前后两道在那一页。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li>依据是 Kubernetes 官方文档三页：《Device Plugins》、《Resource Management for Pods and Containers》的 Extended resources 一节、《Node Status》的 Capacity and Allocatable 一节，2026-11-30 取用。</li>
+        <li>文档没逐字写 kubelet 调用 ListAndWatch 与 Allocate，页面按文档接口注释与正文的说法写，图中 Allocate 一线不标方向。</li>
+        <li>文档没给 device plugin 资源在节点对象里的完整样子，也没写 kubelet 怎样挑出具体哪几块设备；图二的节点状态与数字是示意，数字为示例假设。</li>
+        <li>VF 怎么登记成资源，见 <a href="note-sriov.html">SR-IOV 页</a>；DRA、CDI 落到运行时、拓扑对齐不在本页。</li>
+        <li>插件示例中的 NVIDIA GPU 与 SR-IOV Network device plugin，文档注明为第三方项目，非 Kubernetes 官方。把流程分成四步来讲是本站的归纳，官方没有给出这个划分。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
