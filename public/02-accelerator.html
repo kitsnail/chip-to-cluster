@@ -384,16 +384,26 @@ footer code{font-size:12.5px}
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>取自 Kubernetes 官方文档的四页：Device Plugins、Dynamic Resource Allocation、Schedule GPUs、Topology Manager；Node Feature Discovery 文档；NVIDIA GPU Operator 文档的概览、时间切片、CDI 三页；CNCF Container Device Interface 的 README。取用日期均为 2026-11-30。</li>
+        <li>以下资料均为 2026-11-30 取用：Kubernetes 文档取 v1.37（页面导航的版本选择器标出的当前版本），Node Feature Discovery 文档取 v0.20.1（页头所示），NVIDIA GPU Operator 文档取 latest 版面，CNCF Container Device Interface 的 README 取 main 分支。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/device-plugins/">《Device Plugins》</a>：device plugin 框架让厂商硬件资源接入 kubelet 而无需改 Kubernetes 自身代码，插件经 Registration gRPC 服务注册、资源名按 vendor-domain/resourcetype 形式，容器创建时 kubelet 调用 Allocate，插件经 ListAndWatch 报告设备变化；页面 Feature state 标为 Stable，自 v1.26 起。</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/dynamic-resource-allocation/">《Dynamic Resource Allocation》</a>：DRA 让 Pod 之间请求并共享资源，工作负载创建 ResourceClaim 在 DeviceClass 内请求配置，驱动创建 ResourceSlice，匹配的设备分配给 claim、对应 Pod 放到能访问它的节点上；原文称 DRA 支持共享与基于表达式的过滤，而 device plugin 需按容器声明数量、不支持二者；Feature state 标为 Stable since v1.35。</li>
+        <li><a href="https://kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/">《Schedule GPUs》</a>：管理员须装厂商驱动与设备插件，之后集群暴露形如 <code>nvidia.com/gpu</code> 的可调度资源；GPU 只写在 limits 段，节点 GPU 型号不同时用节点标签与选择器调度。</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/get-started/introduction.html">《Introduction》</a>：NFD 检测节点硬件特征并以节点标签报告，nfd-master 负责更新 Node 对象，每个节点一个 nfd-worker 实例做检测并以 NodeFeature 对象发布结果。</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/nfd-master.html">《nfd-master》</a>：nfd-master 基于 nfd-worker 等的请求修改节点标签。</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/get-started/quick-start.html">《Quick Start》</a>：示例用 Helm 安装 NFD（另有 Kustomize 方式），Pod 用 nodeSelector 选中带某特征标签的节点。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/overview.html">《Overview》</a>：Kubernetes 经设备插件框架开放 GPU、NIC、InfiniBand 等硬件，配置驱动与运行时等组件困难且易出错，GPU Operator 用 Operator 框架自动管理它们；组件清单含 NVIDIA 驱动（括注用于启用 CUDA）、GPU device plugin、Container Toolkit、GFD 打标签与基于 DCGM 的监控。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html">《GPU Sharing》</a>：时间切片让多个工作负载交替共享同一块 GPU，管理员可为一块 GPU 定义一组副本分别给不同 Pod，副本间没有内存或故障隔离；可与 MIG 结合，需在 cluster policy 里让 device plugin 使用该 ConfigMap，<code>renameByDefault</code> 为 true 时资源以 <code>&lt;resource-name&gt;.shared</code> 公布。</li>
+        <li><a href="https://kubernetes.io/docs/tasks/administer-cluster/topology-manager/">《Topology Manager》</a>：Topology Manager 是 kubelet 组件，协调 CPU 隔离、内存与设备本地性，避免 CPU Manager 与 Device Manager 独立分配到不同 NUMA 节点；Hint Provider 以 NUMA 位掩码加 preferred 指示提供拓扑信息，策略经 <code>--topology-manager-policy</code> 设四种，<code>restricted</code> 在亲和性非 preferred 时拒绝 Pod、令其 Terminated；scope 默认 container；Feature state 标为 Stable，自 v1.27 起。</li>
+        <li><a href="https://raw.githubusercontent.com/cncf-tags/container-device-interface/main/README.md">《Container Device Interface README》</a>：CDI 是让容器运行时支持第三方设备的规范，避免厂商为各运行时分头维护插件；CDI 文件为 JSON 或 YAML、放 spec 目录（默认 <code>/etc/cdi</code>、<code>/var/run/cdi</code>，因运行时配置而异），运行时不统一提供插件系统，功能便在 Kubernetes device plugins 这类更高层重复实现。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/cdi.html">《CDI》</a>：自 GPU Operator v25.10.0 起 CDI 默认用于为容器启用 GPU 支持，由 Container Toolkit 启用与配置，经 Device Plugin 分配 GPU 的既有负载升级到新版无需改配置。</li>
         <li>缺口链的顺序是本站按设备进入 Pod 的先后编排，官方文档没有给出这条统一步骤。</li>
         <li>GPU Operator 如何识别哪些节点有 GPU，概览页没有写；其中的 GFD 打标签是它管理的组件之一，不是识别机制的说明。</li>
         <li>device plugin 与 NVIDIA Container Toolkit 各自做什么，概览页只列了名字；驱动的括注只说明它用于启用 CUDA。</li>
-        <li>DRA 的 ResourceClaim、DeviceClass、ResourceSlice 三个对象，原文都没有一句话定义；本页只写原文说了的部分。</li>
+        <li>DRA 的 ResourceClaim、DeviceClass、ResourceSlice 三个对象，原文都没有一句话定义；这一页只写原文说了的部分。</li>
         <li>容器拿到的是整块 GPU 还是一部分，Schedule GPUs 原文没有写。</li>
         <li>共享一节只取 NVIDIA GPU Operator 文档里的时间切片说明，其他共享办法未取。</li>
-        <li>版本口径：GPU Operator 取 latest 版面，CDI 默认启用写「自 v25.10.0 起」；Kubernetes 各文档的稳定程度按其原文标注写；NFD 文档页头标 v0.20.1。</li>
         <li>「两条申请路径」的并列是本站概括：device plugin 与 DRA 两份文档并列，DRA 原文自己写了与 device plugin 的对比。</li>
-        <li>卡片里不写的细节（组件版本与配置项等），官方文档里都有；本页只取每个机制的一句定位。</li>
+        <li>卡片里不写的细节（组件版本与配置项等），官方文档里都有；这一页只取每个机制的一句定位。</li>
       </ul>
     </footer>
   </div>
