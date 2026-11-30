@@ -1,0 +1,327 @@
+<div class="topbar"><div class="wrap"><a class="backlink" href="index.html">返回入口</a></div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <p class="kicker">概念</p>
+    <h1>节点标签从哪来：检测与改标签分开两步，Pod 才能按标签选中节点</h1>
+    <p class="sub">这一页回答三件事：节点上的硬件特征由谁检测、由谁写成节点标签；标签多久更新一次；Pod 怎样用它选节点。</p>
+    <div class="verdict">
+      <p><span class="tag">一句话</span>检测的组件把结果发布成 NodeFeature 对象，另一个组件监听它并改节点标签；以 DaemonSet 运行时默认每 60 秒重新检测并打一次标签，Pod 用 nodeSelector 按标签选节点。</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">TERMS</p>
+    <h2>先认六个词</h2>
+    <p class="lead">后文每个词在被需要的地方再展开一次，这里先给名字和一句话。</p>
+    <div class="grid g3">
+      <div class="card">
+        <h3><span class="n">NFD</span>节点特征发现</h3>
+        <p>检测集群中每个节点的硬件特征，并以节点标签通告出来的一组组件，全称 Node Feature Discovery。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">nfd-worker</span>工作进程</h3>
+        <p>负责特征检测的守护进程，把检测结果发布成 NodeFeature 对象。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">nfd-master</span>主进程</h3>
+        <p>负责连接 Kubernetes API server、更新 Node 对象的守护进程，据此给节点打标签。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">NodeFeature</span>特征对象</h3>
+        <p>worker 把检测到的特征写进 Kubernetes API 的对象，master 监听它。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">特征源</span>feature source</h3>
+        <p>按领域划分的检测单元，例如 CPU、PCI、Kernel，每个源负责自己领域的特征。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">nodeSelector</span>节点选择字段</h3>
+        <p>Pod spec 里的字段，写明目标节点应有的标签；Kubernetes 只把 Pod 调度到具备所列每一个标签的节点上。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">PROBLEM</p>
+    <h2>硬件特征要变成可选中的标签，得先有人报告节点上有什么</h2>
+    <p class="lead">设想一个训练任务需要节点具备某类硬件，示例假设：不写具体要哪几个特征。它在 Pod 的 nodeSelector 里写下这个标签，可标签不会凭空出现，得有人把节点上的特征写到节点上。官方的做法是把检测与改标签分给两个组件。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 150" role="img" aria-label="一条因果链：节点硬件特征，经检测，变成 NodeFeature 对象，再改成节点标签，最后 Pod 的 nodeSelector 选中该标签；其中检测与改标签两步标有问号" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dnfd1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="10" y="40" width="170" height="70" rx="10" fill="#475569"/>
+<text x="95" y="68" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">节点硬件特征</text>
+<text x="95" y="90" font-size="12" fill="#fff" text-anchor="middle">示例假设</text>
+<rect x="215" y="40" width="170" height="70" rx="10" fill="#4f46e5"/>
+<text x="300" y="68" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">检测？</text>
+<text x="300" y="90" font-size="12" fill="#fff" text-anchor="middle">谁来报告</text>
+<rect x="420" y="40" width="170" height="70" rx="10" fill="#0d9488"/>
+<text x="505" y="68" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">NodeFeature 对象</text>
+<text x="505" y="90" font-size="12" fill="#fff" text-anchor="middle">检测结果的载体</text>
+<rect x="625" y="40" width="170" height="70" rx="10" fill="#b45309"/>
+<text x="710" y="68" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">改节点标签？</text>
+<text x="710" y="90" font-size="12" fill="#fff" text-anchor="middle">谁来写上去</text>
+<rect x="830" y="40" width="160" height="70" rx="10" fill="#fff" stroke="#475569" stroke-width="1.5"/>
+<text x="910" y="68" font-size="13" font-weight="700" fill="#0f172a" text-anchor="middle">Pod 的 nodeSelector</text>
+<text x="910" y="90" font-size="12" fill="#0f172a" text-anchor="middle">按标签选节点</text>
+<line x1="180" y1="75" x2="213" y2="75" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd1)"/>
+<line x1="385" y1="75" x2="418" y2="75" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd1)"/>
+<line x1="590" y1="75" x2="623" y2="75" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd1)"/>
+<line x1="795" y1="75" x2="828" y2="75" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd1)"/>
+</svg></div>
+      <figcaption><b>读法：</b>箭头从左到右，表示一步推出下一步。两处问号是缺口：检测由谁做，改标签由谁做，见下两节。</figcaption>
+    </figure>
+    <p>缺口落在两处：谁把硬件特征报告出来，谁把它写成节点标签。下一节先看检测这一侧。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">DETECT</p>
+    <h2>检测这一侧：nfd-worker 把结果发布成 NodeFeature 对象，每个节点应运行一个实例</h2>
+    <p class="lead">缺口的前一半是检测。检测按领域分成特征源，每个节点的检测结果先发布成 NodeFeature 对象，打标签由 nfd-master 完成。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 230" role="img" aria-label="两行示意：每个节点上运行一个 nfd-worker，它发布本节点的 NodeFeature 对象" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dnfd2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="40" y="20" width="380" height="80" rx="10" fill="#fff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="60" y="40" font-size="12" fill="#475569">节点 A</text>
+<rect x="70" y="50" width="140" height="36" rx="8" fill="#4f46e5"/>
+<text x="140" y="73" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">nfd-worker</text>
+<line x1="210" y1="68" x2="618" y2="68" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd2)"/>
+<text x="520" y="60" font-size="12" fill="#0f172a" text-anchor="middle">发布（创建或更新）</text>
+<rect x="620" y="46" width="300" height="44" rx="8" fill="#0d9488"/>
+<text x="770" y="73" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">NodeFeature 对象（节点 A）</text>
+<rect x="40" y="130" width="380" height="80" rx="10" fill="#fff" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="60" y="150" font-size="12" fill="#475569">节点 B</text>
+<rect x="70" y="160" width="140" height="36" rx="8" fill="#4f46e5"/>
+<text x="140" y="183" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">nfd-worker</text>
+<line x1="210" y1="178" x2="618" y2="178" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd2)"/>
+<text x="520" y="170" font-size="12" fill="#0f172a" text-anchor="middle">发布（创建或更新）</text>
+<rect x="620" y="156" width="300" height="44" rx="8" fill="#0d9488"/>
+<text x="770" y="183" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">NodeFeature 对象（节点 B）</text>
+</svg></div>
+      <figcaption><b>读法：</b>每行是一个节点。箭头从 nfd-worker 指向它为本节点创建或更新的 NodeFeature 对象，表示发布的方向；把它变成节点标签，是下一个组件的事。</figcaption>
+    </figure>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>运行方式</h3>
+        <p>nfd-worker 优先以 Kubernetes DaemonSet 方式运行，每个节点应运行一个实例。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>检测按领域分</h3>
+        <p>特征源包括 CPU、Kernel、Memory、Network、PCI、Storage、System、USB、Custom、Local。每个源检测自己领域的特征。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>发布的是对象</h3>
+        <p>worker 为本节点创建或更新 NodeFeature 对象，把检测结果交给 API；把它变成节点标签的，是下一个组件。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>用户自定义的源</h3>
+        <p>Local 特征源读取 /etc/kubernetes/node-feature-discovery/features.d/ 下的特征文件，标签名按文件里写的名字使用，见下节。</p>
+      </div>
+    </div>
+    <p>检测这一侧把观察结果发布到 API。缺口的后一半，是谁把它写到节点上。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">LABEL</p>
+    <h2>打标签这一侧：nfd-master 监听 NodeFeature，把它列出的标签写到节点上</h2>
+    <p class="lead">检测的结果先发布在 API 里，缺口的后一半由 nfd-master 来补。它连接 API server，监听 NodeFeature 对象，再去更新节点的标签。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 200" role="img" aria-label="nfd-master 监听 NodeFeature 对象，并更新 Node 对象的标签" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dnfd3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="40" y="60" width="260" height="60" rx="10" fill="#0d9488"/>
+<text x="170" y="86" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">NodeFeature 对象</text>
+<text x="170" y="106" font-size="12" fill="#fff" text-anchor="middle">由 worker 发布</text>
+<rect x="370" y="60" width="260" height="60" rx="10" fill="#4f46e5"/>
+<text x="500" y="86" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">nfd-master</text>
+<text x="500" y="106" font-size="12" fill="#fff" text-anchor="middle">连接 API server</text>
+<rect x="700" y="60" width="260" height="60" rx="10" fill="#b45309"/>
+<text x="830" y="86" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">Node 对象</text>
+<text x="830" y="106" font-size="12" fill="#fff" text-anchor="middle">节点标签</text>
+<line x1="370" y1="90" x2="302" y2="90" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd3)"/>
+<text x="336" y="82" font-size="12" fill="#0f172a" text-anchor="middle">监听</text>
+<line x1="630" y1="90" x2="698" y2="90" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd3)"/>
+<text x="664" y="82" font-size="12" fill="#0f172a" text-anchor="middle">更新</text>
+<text x="500" y="168" font-size="12" fill="#475569" text-anchor="middle">NodeFeature 里列出的标签，创建到节点上（允许的标签命名空间受控）</text>
+</svg></div>
+      <figcaption><b>读法：</b>箭头从 nfd-master 出发。指向 NodeFeature 对象的是「监听」，表示它盯着这个对象；指向 Node 对象的是「更新」，表示它去改节点。动作的发出方是中间的 nfd-master。</figcaption>
+    </figure>
+    <p>标签叫什么，取决于特征来自哪里。内置特征源与自定义特征，命名规则不一样。</p>
+    <table class="tbl">
+      <thead><tr><th>特征来源</th><th>标签名怎么来</th></tr></thead>
+      <tbody>
+        <tr><td>内置特征源</td><td><code>feature.node.kubernetes.io/&lt;源名&gt;-&lt;特征名&gt;</code>，示例：<code>feature.node.kubernetes.io/cpu-cpuid.AESNI</code>（示例标签）</td></tr>
+        <tr><td>local 与 custom</td><td>按特征文件或规则里写的名字使用（<code>&lt;namespace&gt;/&lt;name&gt;</code>），不加源名或文件名前缀；未写命名空间的名字，目前会自动加上 <code>feature.node.kubernetes.io/</code> 前缀</td></tr>
+      </tbody>
+    </table>
+    <p>标签的命名空间部分（前缀）由 nfd 控制。下面两条是 nfd-master 的运行方式。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>运行位置</h3>
+        <p>nfd-master 以 Deployment 运行，默认优先放在 master 节点上；找不到 master 节点时，运行在工作节点上。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>能改的不止标签</h3>
+        <p>nfd-master 依据 nfd-worker 与第三方扩展的请求，修改节点的标签，也能修改污点（让节点排斥一组 Pod 的标记）与扩展资源。下面的更新与使用，说的是标签。</p>
+      </div>
+    </div>
+    <p>到这里，检测与改标签两步都交代了。标签多久更新一次，交给下一节。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">REFRESH</p>
+    <h2>标签每隔一个间隔重新打一次，特征变化后最多等一个间隔才生效</h2>
+    <p class="lead">标签不是写一次就不管。nfd-worker 按间隔重新检测并更新 NodeFeature 对象，由 nfd-master 处理成节点标签，节点也随之按同一个间隔重新打标签；这个间隔叫 sleep-interval，由 worker 的配置项 core.sleepInterval 设置。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 150" role="img" aria-label="时间轴：左侧特征变化，右侧节点标签更新；两点之间用括号标出最长延迟一个 sleep-interval" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<line x1="60" y1="90" x2="940" y2="90" stroke="#475569" stroke-width="2"/>
+<circle cx="150" cy="90" r="7" fill="#4f46e5"/>
+<text x="150" y="64" font-size="13" font-weight="700" fill="#4f46e5" text-anchor="middle">特征变化</text>
+<circle cx="600" cy="90" r="7" fill="#0d9488"/>
+<text x="600" y="64" font-size="13" font-weight="700" fill="#0d9488" text-anchor="middle">重新检测并打标签</text>
+<line x1="150" y1="118" x2="600" y2="118" stroke="#b45309" stroke-width="1.5"/>
+<line x1="150" y1="110" x2="150" y2="126" stroke="#b45309" stroke-width="1.5"/>
+<line x1="600" y1="110" x2="600" y2="126" stroke="#b45309" stroke-width="1.5"/>
+<text x="375" y="140" font-size="12" fill="#b45309" text-anchor="middle">最多延迟一个 sleep-interval（默认 60 秒）</text>
+</svg></div>
+      <figcaption><b>读法：</b>时间从左到右。特征在左边的点变化，标签在右边的点重新打上；括号表示这段等待，最长为一个 sleep-interval。</figcaption>
+    </figure>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>默认周期</h3>
+        <p>以 DaemonSet 运行时，节点默认每 60 秒重新打一次标签。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>改间隔</h3>
+        <p>core.sleepInterval 可以改这个间隔，它是两次特征重新检测之间的间隔，也是重新打标签的间隔。设为非正数时，不再重新检测或打标签。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>变化的延迟</h3>
+        <p>特征变化后，标签最多延迟一个 sleep-interval 才出现或消失。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>没写的</h3>
+        <p>官方没写标签更新是否实时；写了的是上面的间隔、DaemonSet 下的默认值，以及最长延迟。</p>
+      </div>
+    </div>
+    <p>节点上的标签有了更新周期，接下来看 Pod 怎样用它。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">USE</p>
+    <h2>Pod 用 nodeSelector 写下标签，Kubernetes 只把它调度到具备所列每一个标签的节点上</h2>
+    <p class="lead">NFD 的标签由 nfd-master 写上，Pod 按标签选节点。nodeSelector 是 Kubernetes 里最简单、也被推荐的节点选择约束。</p>
+    <figure class="fig">
+      <div class="figbox"><svg viewBox="0 0 1000 170" role="img" aria-label="示意：Pod 的 nodeSelector 写了一个 NFD 标签，调度到带有该标签的节点；没有该标签的节点不在候选之内" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+<defs><marker id="dnfd4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#475569"/></marker></defs>
+<rect x="30" y="50" width="300" height="80" rx="10" fill="#4f46e5"/>
+<text x="180" y="78" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">Pod：nodeSelector</text>
+<text x="180" y="98" font-size="12" fill="#fff" text-anchor="middle">写标签（示例）</text>
+<text x="180" y="116" font-size="12" fill="#fff" text-anchor="middle">feature.node.kubernetes.io/cpu-cpuid.AESNI</text>
+<line x1="330" y1="90" x2="648" y2="90" stroke="#475569" stroke-width="1.5" marker-end="url(#dnfd4)"/>
+<text x="489" y="82" font-size="12" fill="#0f172a" text-anchor="middle">调度到</text>
+<rect x="650" y="50" width="320" height="80" rx="10" fill="#0d9488"/>
+<text x="810" y="78" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">节点：带有该标签</text>
+<text x="810" y="100" font-size="12" fill="#fff" text-anchor="middle">标签由 NFD 写上</text>
+<text x="500" y="160" font-size="12" fill="#475569" text-anchor="middle">没有该标签的节点，不在候选之内</text>
+</svg></div>
+      <figcaption><b>读法：</b>箭头从 Pod 指向节点，表示 Pod 被调度到带有它所写标签的节点上。这是示例假设下的示意；标签名为示例，不列标签清单。</figcaption>
+    </figure>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>节点也有标签</h3>
+        <p>节点和其他 Kubernetes 对象一样带有标签。可以手动添加，Kubernetes 也会自动给集群里所有节点加上一组标准标签。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>nodeSelector 的含义</h3>
+        <p>在 Pod 的 spec 里加 nodeSelector 字段，写明目标节点应有的标签。Kubernetes 只把 Pod 调度到具备所列每一个标签的节点上。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>NFD 的示例</h3>
+        <p>NFD 快速上手的示例，在 Pod 的 nodeSelector 里写了一个 NFD 标签。示例让 Pod 指向这个特征。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>用标签做隔离</h3>
+        <p>若用节点标签做隔离，官方建议选 kubelet 无法修改的标签键。</p>
+      </div>
+    </div>
+    <p>这里的标签是 NFD 写上去的。它和 device plugin 怎么分工，是最后一个问题。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">RELATION</p>
+    <h2>和 device plugin 怎么分工，官方没有写，这里不下判断</h2>
+    <p class="lead">NFD 的标签由检测与改标签两个组件写成；device plugin 那一侧的登记流程，在设备插件页讲。两者的分界，官方未述。</p>
+    <table class="tbl">
+      <thead><tr><th>官方写了</th><th>官方没写</th></tr></thead>
+      <tbody>
+        <tr><td>NFD 也可选地通告扩展资源</td><td>标签与 device plugin 注册的资源，怎样分工</td></tr>
+        <tr><td>特征文件的一种用途，是让 NFD 之外的 Pod（如 device plugin）检测特征</td><td>NFD 与 device plugin 是替代还是并存</td></tr>
+      </tbody>
+    </table>
+    <p>device plugin 那一侧怎么走，见<a href="note-device-plugin.html">设备插件页</a>，这里不重讲。</p>
+    <p>官方对两边分工未述，这里不作结论。接下来是版本前提与没有展开的部分。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <p class="label">BOUNDARY</p>
+    <h2>版本与边界：快速上手对应 v0.20.1，其余组件与规则在这里不展开</h2>
+    <p class="lead">机制讲完了：一个组件检测，一个组件改标签，Pod 按标签选。最后看版本前提，以及没有展开的部分。</p>
+    <div class="grid g2">
+      <div class="card">
+        <h3><span class="n">1</span>版本</h3>
+        <p>NFD 文档 stable 版页头标 v0.20.1。快速上手页写明，这些步骤部署的是 v0.20.1；在 master 文档里，它们安装的是开发版本。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">2</span>兼容的 Kubernetes</h3>
+        <p>介绍页写明，NFD 兼容 Kubernetes v1.24 及以上版本。</p>
+      </div>
+      <div class="card">
+        <h3><span class="n">3</span>没有展开的部分</h3>
+        <p>NFD 由四个组件构成，上面只讲了检测与改标签的两个；其余组件、NodeFeatureRule 的写法，以及自定义特征源的细节，没有展开。</p>
+      </div>
+      <div class="card teal">
+        <h3><span class="n">4</span>成熟度</h3>
+        <p>介绍页与快速上手页没有给 NFD 标注成熟度，这里也不写。</p>
+      </div>
+    </div>
+    <p>回到开头的问题：检测的组件发布 NodeFeature 对象，另一个组件改节点标签，标签按间隔更新，Pod 用 nodeSelector 选中它。</p>
+  </div>
+</section>
+
+<section class="sec">
+  <div class="wrap">
+    <footer>
+      <h4>来源与口径</h4>
+      <ul>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/get-started/introduction.html">《Introduction》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/get-started/quick-start.html">《Quick start》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/nfd-worker.html">《NFD-Worker》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/nfd-master.html">《NFD-Master》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/usage/customization-guide.html">《Customization guide》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes-sigs.github.io/node-feature-discovery/stable/reference/worker-configuration-reference.html">《Worker configuration reference》</a>，NFD 文档 stable 版（页头 v0.20.1），2026-11-30 取用</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/">《Assigning Pods to Nodes》</a>，Kubernetes 文档，2026-11-30 取用</li>
+        <li><a href="https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/">《Taints and Tolerations》</a>，Kubernetes 文档，2026-11-30 取用</li>
+        <li>官方没写：标签与 device plugin 的分工；标签更新是否实时；以 DaemonSet 之外方式运行 nfd-worker 时的周期。</li>
+        <li>本站归纳：缺口链「检测、打标签、更新、使用」的先后，是本站的讲述顺序，官方没有这个划分。</li>
+        <li>示例标签 feature.node.kubernetes.io/cpu-cpuid.AESNI 与示例场景均为示例，不列标签清单。</li>
+        <li>设备进到 Pod 的上下文见 <a href="02-accelerator.html#discover">加速器与设备接入</a>。</li>
+      </ul>
+    </footer>
+  </div>
+</section>
