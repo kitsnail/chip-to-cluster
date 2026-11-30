@@ -379,7 +379,7 @@ footer code{font-size:12.5px}
       </div>
       <div class="card teal">
         <h3><span class="n">2</span>能改的不止标签</h3>
-        <p>nfd-master 依据 nfd-worker 与第三方扩展的请求，修改节点的标签，也能修改污点（让节点排斥一组 Pod 的标记）与扩展资源。下面的更新与使用，说的是标签。</p>
+        <p>nfd-master 依据 nfd-worker 与第三方扩展的请求，修改节点的标签，也能修改污点（让节点排斥一组 Pod 的标记）与扩展资源；规则里定义的污点要开启 --enable-taints 才生效。下面的更新与使用，说的是标签。</p>
       </div>
     </div>
     <p>到这里，检测与改标签两步都交代了。标签多久更新一次，交给下一节。</p>
@@ -389,7 +389,7 @@ footer code{font-size:12.5px}
 <section class="sec">
   <div class="wrap">
     <p class="label">REFRESH</p>
-    <h2>标签每隔一个间隔重新打一次，特征变化后最多等一个间隔才生效</h2>
+    <h2>标签每隔一个间隔重新打一次，间隔由 worker 的配置决定</h2>
     <p class="lead">标签不是写一次就不管。nfd-worker 按间隔重新检测并更新 NodeFeature 对象，由 nfd-master 处理成节点标签，节点也随之按同一个间隔重新打标签；这个间隔叫 sleep-interval，由 worker 的配置项 core.sleepInterval 设置。</p>
     <figure class="fig">
       <div class="figbox"><svg viewBox="0 0 1000 150" role="img" aria-label="时间轴：左侧特征变化，右侧节点标签更新；两点之间用括号标出最长延迟一个 sleep-interval" font-family="-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
@@ -403,7 +403,7 @@ footer code{font-size:12.5px}
 <line x1="600" y1="110" x2="600" y2="126" stroke="#b45309" stroke-width="1.5"/>
 <text x="375" y="140" font-size="12" fill="#b45309" text-anchor="middle">最多延迟一个 sleep-interval（默认 60 秒）</text>
 </svg></div>
-      <figcaption><b>读法：</b>时间从左到右。特征在左边的点变化，标签在右边的点重新打上；括号表示这段等待，最长为一个 sleep-interval。</figcaption>
+      <figcaption><b>读法：</b>时间从左到右。特征在左边的点变化，标签在右边的点重新打上；括号表示这段等待，最长为一个 sleep-interval（这是官方在规则示例里的说法）。</figcaption>
     </figure>
     <div class="grid g2">
       <div class="card">
@@ -416,11 +416,11 @@ footer code{font-size:12.5px}
       </div>
       <div class="card">
         <h3><span class="n">3</span>变化的延迟</h3>
-        <p>特征变化后，标签最多延迟一个 sleep-interval 才出现或消失。</p>
+        <p>官方在规则示例里写明：特征变化后，标签最多延迟一个 sleep-interval（默认 1 分钟）才出现或消失。</p>
       </div>
       <div class="card teal">
         <h3><span class="n">4</span>没写的</h3>
-        <p>官方没写标签更新是否实时；写了的是上面的间隔、DaemonSet 下的默认值，以及最长延迟。</p>
+        <p>官方没写标签更新是否实时；写了的是上面的间隔、DaemonSet 下的默认值，以及规则示例里的最长延迟。</p>
       </div>
     </div>
     <p>节点上的标签有了更新周期，接下来看 Pod 怎样用它。</p>
