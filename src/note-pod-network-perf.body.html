@@ -257,10 +257,17 @@
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>依据取自官方原文：Spiderpool 文档站 v1.3 的网络 IO 性能页与 IPAM 性能页（页面只在网址里有 v1.3，正文提示不是最新版本，本页不外推）；Cilium 文档 stable 的 CNI 基准页、调优页、Bandwidth Manager 页（页面标题 Cilium 1.20.5，基准数据对应 1.9.6）；NVIDIA GPUDirect RDMA 用户手册概述页（页尾 2025 年 6 月）；nccl-tests 仓库 doc/PERFORMANCE.md；抓取于 2026-11-30。</li>
-        <li>Spiderpool 两页各有一句「性能领先」的总结，是页面自述，本页没有采用，也没有据此给出任何排名；清单里对象的行序照原页。</li>
+        <li>以下资料均为 2026-11-30 取用：Spiderpool 文档站 v1.3；Cilium 文档 1.20.5（基准数据对应 1.9.6）；NVIDIA GPUDirect RDMA 用户手册；nccl-tests 仓库。</li>
+        <li><a href="https://spidernet-io.github.io/spiderpool/v1.3/concepts/io-performance-zh_CN/">《网络 IO 性能》</a>：给出网络 IO 测试的配置，即 10 Gbit/s 网卡的两台裸机节点、Kubernetes v1.28.2、containerd 1.6.24、内核 6.2.0-35-generic、Mellanox ConnectX-5、Spiderpool v0.8.0 macvlan 与 Calico v3.26.1 iptables。</li>
+        <li><a href="https://spidernet-io.github.io/spiderpool/v1.3/concepts/ipam-performance-zh_CN/">《IPAM 性能》</a>：给出 IPAM 测试的节点与内核、100 个 Deployment 各 10 副本的条件、各测试对象版本，以及 Spiderpool macvlan 与 Whereabouts 的耗时与 Whereabouts 后续失效的结果。</li>
+        <li><a href="https://docs.cilium.io/en/stable/operations/performance/benchmark/">《CNI Benchmark》</a>：说明基准链路为两台裸机背靠背、100Gbit/s 网卡，工具为 netperf，定义吞吐、请求响应率与连接率三类指标，并指出 CPU 图按 50Gbit 归一化、配置接近线速时须同时看 CPU。</li>
+        <li><a href="https://docs.cilium.io/en/stable/operations/performance/tuning/">《Performance Tuning》</a>：给出 Hubble 开销 1–15% 这一自述及其随流量模式与聚合设置变化的前提，以及 BIG TCP 用于 100Gbit/s 及以上速率的适用描述。</li>
+        <li><a href="https://raw.githubusercontent.com/NVIDIA/nccl-tests/master/doc/PERFORMANCE.md">《PERFORMANCE.md》</a>：说明小尺寸看时延、大尺寸看带宽，给出 algbw、busbw 的定义与公式，以及 busbw 为与硬件峰值比较、与 rank 数无关而设。</li>
+        <li><a href="https://docs.cilium.io/en/stable/network/kubernetes/bandwidth-manager/">《Bandwidth Manager》</a>：讲 EDT 限速与 eBPF 令牌桶的配置，未给性能对比数字；所引 BBR 的 2,700x 吞吐与 25x 排队时延不是 Cilium 自测，也未给测量配置。</li>
+        <li><a href="https://docs.nvidia.com/networking/display/gpudirectrdma">《GPUDirect RDMA Overview》</a>：说明 HCA 直接读写 GPU 显存、无需拷到主机内存的机制，与支持 ConnectX-4 及之后 InfiniBand 网卡的范围，全文未见带宽或加速比数字。</li>
+        <li>Spiderpool 两页各有一句「性能领先」的总结，是页面自述，这一页没有采用，也没有据此给出任何排名；清单里对象的行序照原页。</li>
         <li>原文没写或本轮没取到：sockperf 的取值方式、iperf3 -d 的含义、重复次数、netperf 并发数、两个 Spiderpool 页的单栈与双栈区分；Cilium 基准页图里的数值；NVIDIA 手册的 Benchmark Tests 子页；「节点到节点」行的配置与某些数值相同的原因。</li>
-        <li>「先认六个词」里的一句话是通用定义，不逐字出自上述出处；1 字节等于 8 位也是通用常识。图是示意，不是出处里的图。「三关」与「并列」的判据、「参照行」（对节点到节点一行的称呼）都是本页的整理，原页没有这些说法。「数字接近链路速率时区分不了配置」是本页依据 Cilium 页的说法对 Spiderpool 页数字做的归纳，不是 Spiderpool 页的原话。</li>
+        <li>「先认六个词」里的一句话是通用定义，不逐字出自上述出处；1 字节等于 8 位也是通用常识。图是示意，不是出处里的图。「三关」与「并列」的判据、「参照行」（对节点到节点一行的称呼）都是本站归纳，原页没有这些说法。「数字接近链路速率时区分不了配置」是依据 Cilium 页的说法对 Spiderpool 页数字做的归纳，不是 Spiderpool 页的原话。</li>
         <li>不收录：另一个仓库的实测记录（本仓库没有副本，没有核对）；具体项目的验收阈值（不是测出来的数）。机制归 <a href="note-secondary-nic-cni.html">附加网卡 CNI</a>、<a href="note-address-ipam.html">地址与 IPAM</a>、<a href="note-routing.html">多网卡回包与路由</a> 等页。</li>
       </ul>
     </footer>

@@ -419,11 +419,18 @@ footer code{font-size:12.5px}
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>依据取自官方原文：Linux 内核文档的 ip-sysctl 页（页面标题显示 7.4.0-rc4）、iproute2 的 ip-rule(8) 手册页（取自上游 2024-06-14）、Spiderpool 文档站 v1.3 的 coordinator 概念页、reference 的 crd-spidercoordinator 页、usage 的 route 与 spider-ippool 页，抓取于 2026-11-30。Spiderpool 页面只在网址里有 v1.3，正文提示不是最新版本，本页不外推到更新的版本。</li>
-        <li>「main 表放不下两条默认路由」只有 Spiderpool 的一句「通常无法生成两条及以上」，没有给原因；内核与 iproute2 文档没有这句话。回包走错出口之后的现象、rp_filter 的反向查找是否走策略路由、src_valid_mark 与 arp_* 为何让同网段回包错位，官方都没写，本页只写到官方写到的地方。</li>
-        <li>示例里的表号、fwmark 值不是规则；podDefaultRouteNIC 的默认值三处写法不一致（coordinator 页正文写 0、字段表写空、CRD 页写按 underlay 与 overlay 区分的网卡名）、vethLinkAddress 的类型与默认值两页不一致，本页不写；hostRPFilter 只在示例里出现，没有说明，本页不涉及。</li>
-        <li>「先认六个词」里路由表、默认路由、策略路由、fwmark、rp_filter 的一句话是通用定义，不逐字出自上述出处；图是示意，虚线框里的规则是管理员加的示例。「不修会怎样」把 rp_filter 的入站校验接在出口选择之后、「修法」把示例读作 coordinator 的做法，是本页的归纳：官方只说 Coordinator 已解决多默认路由，示例展示按源地址分表，没有把两者说成同一件事；「对到现象上」一节同样是归纳，不是出处里的原话。</li>
-        <li>池选择、固定 IP、冲突检测不在本页；Spiderpool 以外的 CNI 如何处理多网卡回包本页未研究。</li>
+        <li>以下资料均为 2026-11-30 取用：Linux 内核文档取 7.4.0-rc4（页面标题所示）；iproute2 的 ip-rule(8) 手册页取上游 2024-06-14（页末 COLOPHON 所示）；Spiderpool 文档站取 v1.3（网址路径所示）。</li>
+        <li><a href="https://man7.org/linux/man-pages/man8/ip-rule.8.html">《ip-rule(8)》</a>：内核默认 RPDB 中优先级 0 的规则查 local 表（ID 255）、32766 查 main 表（普通路由表，含所有非策略路由）、32767 查保留的空 default 表，扫描按编号从小到大，main 一条可删也可被管理员覆盖；选择器可含 from、to、fwmark、iif、oif，其中 from、to 按源、目的地址前缀匹配。</li>
+        <li><a href="https://docs.kernel.org/networking/ip-sysctl.html">《IP Sysctl》</a>：<code>rp_filter</code> 0 不校验、1 为严格模式（RFC3704）、2 为宽松模式，严格模式校验失败默认丢包、宽松模式只在此源地址在任何接口上都不可达时失败，接口实际取值取 <code>conf/all</code> 与接口两者的最大值；<code>src_valid_mark</code> 为 1 时反向路由查找包含包的 fwmark，为 0 时不包含。</li>
+        <li><a href="https://spidernet-io.github.io/spiderpool/v1.3/usage/spider-ippool/">《Spider IPPool》</a>：多网卡场景通常无法在主路由表里生成两条及以上默认路由，Coordinator 插件已解决（原文没给原因与做法）；<code>cleangateway</code> 为 true 时不按 IPPool 的 gateway 字段生成默认路由，默认 false，仅出现在 ippools 注解说明中。</li>
+        <li><a href="https://spidernet-io.github.io/spiderpool/v1.3/usage/route/">《Route》</a>：池配置了 <code>spec.gateway</code> 时会为其 Pod 生成经该网关的默认路由，池的 <code>spec.routes</code> 在 Pod 创建时被继承、每条须同时有 dst 与 gw，配了 gateway 就不应在 routes 里设默认路由；Pod 的 <code>ipam.spidernet.io/routes</code> 注解同样在已有池 gateway 或默认路由时不应再配默认路由。</li>
+        <li><a href="https://spidernet-io.github.io/spiderpool/v1.3/concepts/coordinator/">《Coordinator》</a>：<code>policyRoutes</code> 是装入当前 coordinator 所在接口策略表的静态路由，与走宿主网络栈的 <code>hijackCIDR</code> 不同；双 underlay 网卡示例里来自 net1 的流量命中 from 源地址 lookup 101、表 101 存 net1 的默认、直连与自定义路由，另一块网卡默认走主表，另有按 fwmark 0x1（优先级 1000）查表 100 处理标记回包的规则，各策略表只保留本网卡路由；<code>auto</code> 表示自动判断是 overlay 还是 underlay，<code>tunePodRoutes</code> 在 Pod 挂多块网卡时调整其路由表、默认 true，<code>podDefaultRouteNic</code> 默认 0 表示由 Pod 的第一块网卡持有默认路由。</li>
+        <li><a href="https://spidernet-io.github.io/spiderpool/v1.3/reference/crd-spidercoordinator/">《SpiderCoordinator》</a>：<code>mode</code> 取值 auto、underlay、overlay，默认 auto，概念页的字段说明另有第四个值 disable；<code>podDefaultRouteNIC</code> 指 Pod 默认路由所在的网卡，默认值在 underlay 为 eth0、overlay 为 net1；<code>policyRoutes</code> 每条含同一 IP 族的 dst 与 gw，默认空数组；<code>podRPFilter</code> 设置 Pod 内 rp_filter，建议 0、默认 0；<code>hostRuleTable</code> 默认 500；<code>vethLinkAddress</code> 为 veth0 配置链路本地地址以解决 istio 场景。</li>
+        <li>Spiderpool 页面只在网址里有 v1.3，正文提示不是最新版本，不外推到更新的版本。</li>
+        <li>「main 表放不下两条默认路由」只有 Spiderpool 的一句「通常无法生成两条及以上」，没给原因；内核与 iproute2 文档没有这句话。回包走错出口之后的现象、rp_filter 的反向查找是否走策略路由、src_valid_mark 与 arp_* 为何让同网段回包错位，官方都没写，这一页只写到官方写到的地方。</li>
+        <li>示例里的表号、fwmark 值不是规则；podDefaultRouteNIC 的默认值三处写法不一致（coordinator 页正文写 0、字段表写空、CRD 页写按 underlay 与 overlay 区分的网卡名），vethLinkAddress 的类型与默认值两页不一致，这一页不写；hostRPFilter 只在示例里出现，没有说明，不涉及。</li>
+        <li>「先认六个词」里路由表、默认路由、策略路由、fwmark、rp_filter 的一句话是通用定义，不逐字出自上述出处；图是示意，虚线框里的规则是管理员加的示例。「不修会怎样」把 rp_filter 的入站校验接在出口选择之后、「修法」把示例读作 coordinator 的做法，是这一页的归纳：官方只说 Coordinator 已解决多默认路由、示例展示按源地址分表，没有把两者说成同一件事；「对到现象上」一节同样是归纳，不是出处里的原话。</li>
+        <li>池选择、固定 IP、冲突检测不在这一页；Spiderpool 以外的 CNI 如何处理多网卡回包未研究。</li>
       </ul>
     </footer>
   </div>

@@ -418,11 +418,17 @@ footer code{font-size:12.5px}
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>取自 NVIDIA NCCL 用户指南，2026-11-30 重新抓取，页眉均标注 NCCL 2.32.3 documentation：概述页、集合操作页、环境变量页、日志页、性能与调优页。变量的 since 与 deprecated 版本以原文为准，默认值写的是该版面上的值，随版本可能变化；算法不设时「自动选」、P2P 与 GDR 距离不设时「尝试选出」，取自环境变量页；通道、网卡等其他变量，官方没有写「不设时由 NCCL 自动选」。</li>
-        <li>官方没有写 Ring 与 Tree 的内部步骤、通道怎样落到具体的 GPU 与网卡、拓扑探测怎样决定环的顺序与网卡选择，页面都不写，只写变量和可观察的日志。「AllReduce 数据如何切分」只写到官方给的等价分解。</li>
-        <li>「四件事」的分类（算法、通道、传输、网卡）是本站按变量所管的对象归的类，不是官方的分层；图中的两节点是假设的示意，不对应任何真实机型，颜色与变量的对应、PXN 里「用 GPU1 一侧的网卡 NIC1」的画法是本站标注；rail-optimized 与每块 NIC 接不同交换机的关系是本站的推断；NIC 一节写 NCCL_CROSS_NIC 与 PXN 两组变量，选哪块网卡的变量（如 NCCL_IB_HCA）本页不写。</li>
-        <li>「Ring、Tree」只当作 NCCL_ALGO 里的名字使用；NCCL_ALGO 表里的 Collnet 系列、NVLS、PAT 与 NCCL_PROTO 不展开。</li>
-        <li>NCCL_NET_GDR_LEVEL 的取值与路径类型见 <a href="note-gdr.html">GPUDirect RDMA</a>；PCIe 树与距离见 <a href="note-pcie-topology.html">PCIe 拓扑</a>。本页没有任何性能数字，没有实测。</li>
+        <li>以下资料均为 2026-11-30 取用：NVIDIA NCCL 用户指南文档取 NCCL 2.32.3 documentation。</li>
+        <li><a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/overview.html">《Overview》</a>：NCCL 是拓扑感知的 GPU 间通信库，实现集合与点对点原语、把每个集合实现为单个 kernel，API 沿用 MPI 的集合调用。</li>
+        <li><a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/collectives.html">《Collective Operations》</a>：集合操作的调用一致性要求，AllReduce 的归约与「Reduce 加 Broadcast」等价分解，以及 ReduceScatter、AllGather 的语义。</li>
+        <li><a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html">《Environment Variables》</a>：<code>NCCL_ALGO</code> 与 <code>NCCL_MAX_NCHANNELS</code> 的取值、默认行为与影响。</li>
+        <li><a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting/logging.html">《Logging》</a>：用 <code>NCCL_DEBUG_SUBSYS</code> 的 GRAPH 子系统看拓扑发现、用 TUNING 子系统看算法与协议选择。</li>
+        <li><a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting/performance_and_tuning.html">《Performance and Tuning》</a>：<code>NCCL_CROSS_NIC</code> 在未优化 rail 配置中的收益与拥塞代价，以及生产环境一般不建议调优的说明。</li>
+        <li>变量的 since 与 deprecated 版本以原文为准，默认值写的是该版面上的值，随版本可能变化；算法不设时「自动选」、P2P 与 GDR 距离不设时「尝试选出」，取自环境变量页；通道、网卡等其他变量，官方没有写「不设时由 NCCL 自动选」。</li>
+        <li>官方没有写 Ring 与 Tree 的内部步骤、通道怎样落到具体的 GPU 与网卡、拓扑探测怎样决定环的顺序与网卡选择，这一页不写，只写变量和可观察的日志。「AllReduce 数据如何切分」只写到官方给的等价分解。</li>
+        <li>「四件事」的分类（算法、通道、传输、网卡）是本站按变量所管的对象归的类，不是官方的分层；图中的两节点是假设的示意，不对应任何真实机型，颜色与变量的对应、PXN 里「用 GPU1 一侧的网卡 NIC1」的画法是本站标注；rail-optimized 与每块 NIC 接不同交换机的关系是本站的推断；NIC 一节写 <code>NCCL_CROSS_NIC</code> 与 PXN 两组变量，选哪块网卡的变量（如 <code>NCCL_IB_HCA</code>）这一页不写。</li>
+        <li>「Ring、Tree」只当作 <code>NCCL_ALGO</code> 里的名字使用；<code>NCCL_ALGO</code> 表里的 Collnet 系列、NVLS、PAT 与 <code>NCCL_PROTO</code> 不展开。</li>
+        <li><code>NCCL_NET_GDR_LEVEL</code> 的取值与路径类型见 <a href="note-gdr.html">GPUDirect RDMA</a>；PCIe 树与距离见 <a href="note-pcie-topology.html">PCIe 拓扑</a>。这一页没有任何性能数字，没有实测。</li>
       </ul>
     </footer>
   </div>

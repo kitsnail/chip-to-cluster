@@ -467,11 +467,16 @@ footer code{font-size:12.5px}
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>取自 NVIDIA：CUDA 文档里的《GPUDirect RDMA》概览（BAR、地址翻译、与普通 DMA 的类比、根复合体限制）；NCCL 用户指南的环境变量（<code>NCCL_NET_GDR_LEVEL</code>、<code>NCCL_NET_GDR_READ</code>、路径类型）与 GPU 故障排查章节（IOMMU、ACS、虚拟机里的 ATS）；GPU Operator 文档（DMA-BUF 与 nvidia-peermem）；网卡厂商的 GPU 集群网络指南（ACS 与 IOMMU 的设置建议）。</li>
-        <li>“早期版本数据先进 CPU 内存再进网卡”来自 NCCL 文档对 <code>NCCL_NET_GDR_READ</code> 的说明，对象是发送方向；本页不给版本号，具体默认值以你所用版本的文档为准。</li>
-        <li>CUDA 文档把“同一上游根复合体”列为限制，NCCL 则允许把距离放宽到 SYS；两者口径不同，本页如实并列，不判断某个具体平台能否在更远的级别上直达。</li>
-        <li>距离一节的图是为说明四级而假设的拓扑，不对应任何具体机型；“门限设为 PHB 时 SYS 不走直达”是按 <code>NCCL_NET_GDR_LEVEL</code> 的定义推出的例子。<code>nvidia-smi topo -mp</code> 取自 NVIDIA GPUDirect Storage 配置指南，其图例在 PHB 与 SYS 之间还有一级 NODE（同一 NUMA 节点内跨多个主桥），NCCL 文档列出的路径类型里没有这一级，本页按 NCCL 文档的五级讲，两者对照时以所用版本的文档为准。</li>
-        <li>“隔离与直达在这里拉扯”和“落脚的代价”是依据上述机制做的归纳，不是出处原话；本页没有性能数字，GPUDirect Storage 不在范围内。</li>
+        <li>以下资料均为 2026-11-29 取用：NCCL 文档取 2.32.3、CUDA 文档取 GPUDirect RDMA 13.5（均为页眉所示）；GPU Operator 文档与 RDG 没有版本号。</li>
+        <li><a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html">《Environment Variables》</a>：老路是数据先存进 CPU 内存、再交给 InfiniBand 网卡，NVLink 平台默认改为网卡直接读 GPU 显存。</li>
+        <li><a href="https://docs.nvidia.com/cuda/gpudirect-rdma/index.html">《GPUDirect RDMA》第 1 节 Overview</a>：网卡直接读写 GPU 显存靠 BAR，GPU 显存经 BAR 对其他 PCIe 设备可见；并建议把主机 IOMMU 关掉，或设为直通模式。</li>
+        <li><a href="https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-operator-rdma.html">《GPUDirect RDMA》（GPU Operator 文档）</a>：显存登记给 RDMA 设备有 DMA-BUF 与 nvidia-peermem 两种，NVIDIA 在支持时推荐 DMA-BUF，不需在每节点构建、加载 nvidia-peermem。</li>
+        <li><a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting/gpu_troubleshooting.html">《GPU Troubleshooting》</a>：IO 虚拟化（VT-d、IOMMU）可能把 PCI 点对点流量重定向到 CPU 根复合体，导致显著降速甚至挂死。</li>
+        <li><a href="https://networking-docs.nvidia.com/sol/rdg+for+a+scalable,+high-performance+kubernetes+cluster+over+nvidia+ethernet+fabric">《RDG for a Scalable, High-Performance Kubernetes Cluster over NVIDIA Ethernet Fabric》</a>：系统里所有 PCIe 桥的 ACS 都要关闭，而且重启后要重做；另有一句把 <code>iommu=pt</code> 列为通用的性能优化，没与 GPUDirect RDMA 绑定。</li>
+        <li>“早期版本数据先进 CPU 内存再进网卡”来自 NCCL 文档对 <code>NCCL_NET_GDR_READ</code> 的说明，对象是发送方向；这一页不给版本号，具体默认值以你所用版本的文档为准。</li>
+        <li>CUDA 文档把“同一上游根复合体”列为限制，NCCL 则允许把距离放宽到 SYS；两者口径不同，这一页如实并列，不判断某个具体平台能否在更远的级别上直达。</li>
+        <li>距离一节的图是为说明四级而假设的拓扑，不对应任何具体机型；“门限设为 PHB 时 SYS 不走直达”是按 <code>NCCL_NET_GDR_LEVEL</code> 的定义推出的例子。<code>nvidia-smi topo -mp</code> 取自 NVIDIA GPUDirect Storage 配置指南，其图例在 PHB 与 SYS 之间还有一级 NODE（同一 NUMA 节点内跨多个主桥），NCCL 文档列出的路径类型里没有这一级，这一页按 NCCL 文档的五级讲，两者对照时以所用版本的文档为准。</li>
+        <li>“隔离与直达在这里拉扯”和“落脚的代价”是依据上述机制做的归纳，不是出处原话；这一页没有性能数字，GPUDirect Storage 不在范围内。</li>
       </ul>
     </footer>
   </div>

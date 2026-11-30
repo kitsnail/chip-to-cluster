@@ -2,6 +2,7 @@
 
 - 支撑页面：`note-switch-topology`
 - 取用日期：2026-11-30
+- 页脚链接的 SM 文档地址为 MLNX_OFED 23.10 LTS 版面的 docs 网址，OpenSM 行为随版本可能变
 - 上游版本：Al-Fares 等 SIGCOMM 2008 论文（fat-tree 原始提出）；微软 SIGCOMM 2016 论文《RDMA over Commodity Ethernet at Scale》；NVIDIA SM 文档（MLNX_OFED 23.10 LTS 版面）；NCCL 用户指南环境变量页（页眉标注 NCCL 2.32.3 documentation）；NVIDIA DGX SuperPOD 参考架构（DGX H100 版页脚 Last updated on Nov 19, 2025；DGX B200 版页脚 Last updated on Sep 02, 2026）
 - 中心问题：一个节点的多块计算网卡接上交换机后，两个节点间的包要爬到哪一层才能下来，路由要守什么规矩路才不成环，哪些情形会让规矩失效？
 - 逻辑线：缺口链。枢纽：「包先上行、再下行」。缺口（包要经交换机互通，层与上下行是什么）→ fat-tree 把交换机分成几层，参数定下每层多少台（接法决定包走几层，不决定成不成环；成环看路由是否守「下行后不再上行」）→ 每块网卡接哪台交换机（rail 与同一台交换机两种接法，NCCL 的 CROSS_NIC 针对它们）→ GPU 与网卡对不上时包怎么走（过上层、PXN）→ 上行下行的规矩被破坏时环从哪里长出来（泛洪、局部重路由、反向路由、拓扑不合规则）→ 速查。

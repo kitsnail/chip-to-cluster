@@ -424,7 +424,16 @@ footer code{font-size:12.5px}
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>依据取自 2026-11-29 抓取的官方原文：Multus 的 README 与 how-to-use（master 分支）、CNI 规范（main 分支）、cni.dev 的 macvlan、ipvlan、host-device、bridge 插件页（current）、Linux 内核文档的 ipvlan 页（页面标题显示 7.4.0-rc4）、ovs-cni 的 README（main 分支）。cni.dev 与 ovs-cni 页面未显示具体插件版本号。</li>
+        <li>以下资料均为 2026-11-29 取用：Linux 内核文档取 7.4.0-rc4；cni.dev、Multus、CNI 规范与 ovs-cni 的页面未显示具体版本号。</li>
+        <li><a href="https://raw.githubusercontent.com/k8snetworkplumbingwg/multus-cni/master/README.md">《Multus README》</a>：说明 Multus 是能调用多个其他插件的元插件，多网卡 Pod 示例有三块接口，并称 Kubernetes 里通常每个 Pod 只有一块网卡（回环除外）。</li>
+        <li><a href="https://raw.githubusercontent.com/k8snetworkplumbingwg/multus-cni/master/docs/how-to-use.md">《Multus 的 how-to-use》</a>：示例注解用逗号加空格分隔网络名，可在网络名后用 <code>@&lt;ifname&gt;</code>、或在 JSON 注解里用 <code>interface</code> 字段指定接口名；示例输出表中 net2 对应 macvlan-conf-2。</li>
+        <li><a href="https://raw.githubusercontent.com/containernetworking/cni/main/SPEC.md">《CNI 规范》</a>：定义 <code>CNI_IFNAME</code> 为容器内要创建的接口名，插件无法使用该名时必须返回错误；并推出同一容器 ID 可多次加入同一网络，前提是每次接口名不同。</li>
+        <li><a href="https://www.kernel.org/doc/html/latest/networking/ipvlan.html">《ipvlan》</a>：给出可以选 ipvlan 的三种情形（每端口只允许一个 MAC 的策略、虚拟设备数超过 MAC 容量致网卡进入混杂模式而性能下降、子设备可能被放进不受信任的网络命名空间），并说明 ipvlan 与 macvlan 主要区别在 L3 复用/解复用、MODE 默认 l3。</li>
+        <li><a href="https://cni.dev/plugins/current/main/macvlan/">《macvlan》</a>：把宿主网卡征用、在其上派生多个各有独立 MAC 的接口，作用像一台接在宿主网卡上的交换机；并称 isDefaultGateway、forceAddress、ipMasq 这类网关选项不属于 macvlan，需要时用 bridge 或另配宿主路由。</li>
+        <li><a href="https://cni.dev/plugins/current/main/ipvlan/">《ipvlan》</a>：虚拟接口共用宿主网卡的 MAC，master 缺省为默认路由所在接口，容器经 ipvlan 接口无法访问宿主、官方建议再接入一个能通宿主的网络（例如 ptp），mode 缺省为 l2。</li>
+        <li><a href="https://cni.dev/plugins/current/main/host-device/">《host-device》</a>：把宿主上已存在的设备移入容器命名空间；useInterfaceNetwork 为 true 时先把宿主的 IP 与路由取下并在容器内应用（SLAAC、DHCPv6 与 RA 学的路由不复制，DPDK 绑定的设备不支持）；插件忽略 <code>CNI_IFNAME</code>，DEL 时把设备移回宿主。</li>
+        <li><a href="https://cni.dev/plugins/current/main/bridge/">《bridge》</a>：把所有容器接到宿主命名空间内的网桥，容器一端是 veth pair；只用 L2 时若还需要其他通信，要把网桥接到宿主网卡；portIsolation 开启后容器只能与宿主或经网关通信。</li>
+        <li><a href="https://raw.githubusercontent.com/k8snetworkplumbingwg/ovs-cni/main/README.md">《ovs-cni README》</a>：说明 ovs-cni 不配置网桥，由用户创建网桥并接入 L2、L3 或 overlay 网络。</li>
         <li>接口名 net0、net1、net2 都出自示例或示例输出；注解里网络名用逗号加空格分隔也是示例的写法，官方没有文字写出编号规则或分隔语法。</li>
         <li>官方未述：macvlan 页没有回答 Pod 能否访问宿主；host-device 页称忽略 CNI_IFNAME，与 <code>@ifname</code> 如何组合，官方没说；内核文档只写「MAC 容量」，没给数值，「每端口只允许一个 MAC」的策略，原文字面主语是 Linux 主机，表里按原文写；ovs-cni README 没说 net1 的编号由谁决定，bridge 的 portIsolation 里「宿主」「网关」所指也没展开。</li>
         <li>「先认六个词」里 CNI、网络命名空间、MAC、网桥的一句话是通用定义，不出自上述出处；图是示意，只画论断支持的连接关系，不画包头与端口。</li>

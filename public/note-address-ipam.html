@@ -416,11 +416,19 @@ footer code{font-size:12.5px}
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>依据取自官方原文：cni.dev 的 static、host-local、dhcp 插件页（current，页面未显示具体版本号，抓取于 2026-11-30）、CNI 规范（main 分支，抓取于 2026-11-29）、Spiderpool 文档站 v1.3 的 ipam-des、spider-affinity、statefulset、spider-subnet、spider-ippool、reference 的 configmap 与 crd-spiderippool、faq 页（抓取于 2026-11-30；页面只在网址里有 v1.3，正文提示不是最新版本，本页不外推到更新的版本）。</li>
+        <li>以下资料均为 2026-11-30 取用：cni.dev 的 IPAM 插件文档取 current 版（页面未显示具体版本号），CNI 规范取 main 分支，Spiderpool 文档网址上标 v1.3（正文提示不是最新版本）。</li>
+        <li><a href="https://cni.dev/plugins/current/ipam/static/">《Static IPAM》</a>：static 插件为容器静态分配 IPv4/IPv6 地址。</li>
+        <li><a href="https://cni.dev/plugins/current/ipam/host-local/">《Host Local IPAM》</a>：host-local 插件从指定的地址范围中分配 IPv4/IPv6 地址，每个 range 集内按近似轮转的策略分配。</li>
+        <li><a href="https://cni.dev/plugins/current/ipam/dhcp/">《DHCP IPAM》</a>：dhcp 插件从网络上已有的 DHCP 服务器为容器申请 IP。</li>
+        <li><a href="https://raw.githubusercontent.com/containernetworking/cni/main/SPEC.md">《CNI Specification》</a>：IPAM 插件由主插件调用，负责确定接口的 IP/子网、网关与路由并返回；取址途径包括协议（如 dhcp）、本地文件系统数据与配置里的 ipam 段；链式插件是对已建接口做配置调整的插件，收到 prevResult 的插件必须把它作为结果输出，可以带上本插件的修改。</li>
+        <li><a href="https://spidernet-io.github.io/spiderpool/v1.3/concepts/ipam-des/">《IPAM Design》</a>：池选择按优先级从高到低，依次为 SpiderSubnet 注解、SpiderIPPool 注解、命名空间默认池、CNI 配置文件默认池、集群默认池，靠前的覆盖靠后的；节点不匹配（NodeName/NodeAffinity）的池被过滤，带 PodAffinity 的池排序最高。</li>
+        <li><a href="https://spidernet-io.github.io/spiderpool/v1.3/usage/statefulset/">《StatefulSet》</a>：StatefulSet 的 Pod 在重启或重建后保持同一 IP，功能默认开启、装时可用 Helm 参数 <code>ipam.enableStatefulSet=false</code> 关闭；官方列出的场景是 Pod 失败需要重建、Pod 被删后重启且副本数不变；缩容后再扩容不保证新 Pod 继承被缩容 Pod 的 IP；Deployment 的 Pod 名与 UUID 每次重启都变，无需同一 IP，管理员常希望副本 IP 落在指定范围内。</li>
+        <li><a href="https://spidernet-io.github.io/spiderpool/v1.3/reference/configmap/">《ConfigMap》</a>：<code>enableIPConflictDetection</code> 为 true 启用、false 禁用冲突检测，示例里写为 true 但页面未单独声明默认值；<code>enableGatewayDetection</code> 为 true 启用、false 禁用网关检测。</li>
+        <li><a href="https://spidernet-io.github.io/spiderpool/v1.3/usage/spider-subnet/">《SpiderSubnet》</a>：自动建池须装时用 Helm 开 <code>--ipam.spiderSubnet.enable=true</code> 与 <code>--ipam.spiderSubnet.autoPool.enable=true</code>；应用用 Pod 注解 <code>ipam.spidernet.io/subnet</code> 指定子网，Spiderpool 从该子网随机选 IP，建立绑定到 Pod 网卡的固定池；文档称该功能不支持裸 Pod。</li>
         <li>标「以下是 Spiderpool 的做法」的各节，论断只对 Spiderpool v1.3 成立，不是 CNI 的通则。「先认六个词」里 IPAM、DHCP、IP 池、SpiderEndpoint、ARP/NDP 的一句话是通用或概括性的定义，不逐字出自上述出处；range set、裸 Pod、underlay 的括注同样是通用说明。</li>
-        <li>规范没有把 prevResult 说成取址方式；规范没说 IPAM 插件是否、如何使用 prevResult，本页不把「沿用前序 Result」算作地址来源。</li>
+        <li>规范没有把 prevResult 说成取址方式；规范没说 IPAM 插件是否、如何使用 prevResult，这一页不把「沿用前序 Result」算作地址来源。</li>
         <li>官方未述：五级取池是只取最高命中的一级还是各级合并，高级的池被过滤或耗尽后是否回落；四类排序属性都没有的池排第几；过滤条件原文不止图里画的节点不匹配一例；冲突检测与网关检测的默认值、对 Pod 启动耗时的影响、网关检测怎么探测；探测全部失败返回错误是否也阻止 Pod 创建；「有效」副本的判定、Deployment「一定范围」指什么、StatefulSet 不用固定池时靠什么机制拿回同一 IP；手动创建的池对裸 Pod 是否可用（官方称 SpiderSubnet 功能不支持裸 Pod）。</li>
-        <li>「怎么挑」一节的倾向是依据前面机制做的归纳，不是出处里的原话。池的路由与默认路由、coordinator 的字段不在本页；host-local 的状态存储等细节本页未取。</li>
+        <li>「怎么挑」一节的倾向是依据前面机制做的归纳，不是出处里的原话。池的路由与默认路由、coordinator 的字段不在这一页；host-local 的状态存储等细节未取。</li>
       </ul>
     </footer>
   </div>

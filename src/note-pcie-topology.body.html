@@ -232,12 +232,18 @@
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>取自 NVIDIA 与 Linux 内核的官方文档，2026-11-30 重新抓取：NCCL 用户指南的环境变量页与 GPU 故障排查页（页眉 NCCL 2.32.3）；CUDA 文档里的《GPUDirect RDMA》概览（13.5 版面）；内核文档站的 VFIO 页与 IOMMUFD 页（页眉 7.4.0-rc5）；内核 master 分支的 p2pdma 文档（无版本号，随内核演进可能变化）。</li>
-        <li>PIX、PXB、PHB、SYS 的含义取自 NCCL 的 <code>NCCL_NET_GDR_LEVEL</code> 取值说明；图里的服务器是为画出四级而假设的一台机器，不对应任何真实机型。</li>
+        <li>以下资料均为 2026-11-30 取用：NCCL 文档取 NCCL 2.32.3，CUDA 文档取 GPUDirect RDMA 13.5，Linux 内核文档站取 7.4.0-rc5；内核 master 分支的 p2pdma 文档无版本号。</li>
+        <li><a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html">《Environment Variables》</a>：<code>NCCL_NET_GDR_LEVEL</code> 的 PIX、PXB、PHB、SYS 四级与 <code>NCCL_NET_GDR_C2C</code> 的含义，即各级按 GPU 与网卡的距离决定是否启用 GPU Direct RDMA。</li>
+        <li><a href="https://raw.githubusercontent.com/torvalds/linux/master/Documentation/driver-api/pci/p2pdma.rst">《P2P DMA Support》</a>：PCIe TLP 在到达 root port 之前路由明确，经 switch 可在 PCIe 层级内路由；跨层级域的转发规范没定义、内核默认阻止，靠允许列表放行。</li>
+        <li><a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting/gpu_troubleshooting.html">《GPU Troubleshooting》</a>：IO 虚拟化会把 PCIe 点对点流量重定向到根复合体、症状像应用 bug；裸机上 ACS 要关，虚拟机必须保留，虚拟机内需在网络适配器启用 ATS。</li>
+        <li><a href="https://docs.nvidia.com/cuda/gpudirect-rdma/index.html">《GPUDirect RDMA》</a>：两个设备须共享同一 root complex，IOMMU 须关闭或直通；路径上只有 switch 的情形最优。</li>
+        <li><a href="https://docs.kernel.org/driver-api/vfio.html">《VFIO - "Virtual Function I/O"》</a>：IOMMU group 是隔离与所有权单位；不具备 ACS 能力的桥会降低隔离粒度。</li>
+        <li><a href="https://docs.kernel.org/userspace-api/iommufd.html">《IOMMUFD》</a>：ATS 是每个设备的属性，由其描述与能力位指示，启用后设备 TLB 自动失效。</li>
+        <li>文中的服务器是为画出四级而假设的一台机器，不对应任何真实机型。</li>
         <li>根复合体、交换芯片、NUMA 节点、根端口、host bridge、TLP 的一句话说明，是本站的概括，所取的官方文档没有给出这些词的通用定义；IOMMU 的作用取自 NCCL 排故页。ATS 的工作机制、它与 IOMMU 翻译怎样配合，文档没有展开，页面不写。</li>
         <li>ACS 一节第 2 张卡，是把内核 p2pdma、NCCL 排故与 VFIO 三处原文合起来读出的，不是任何一份文档的原句；速查表「先看哪一层」一列，也是本站的判断，官方列才是原文的说法。</li>
         <li>各条的限定：IOMMU 一节的要求，原文用 currently 说明 GPUDirect RDMA 目前的依赖；Linux 裸机一句只就裸机说；ACS 的处置与 IO 虚拟化的现象写在 NCCL 的裸机小节；ATS 的建议原文只就虚拟机说；ATS 的接口说明里，通用能力位与 SMMUv3 字段是两处不同的语境；p2pdma 的允许列表一句，语境是不同层级域之间的转发。</li>
-        <li>本页没有任何性能数字，没有实测；NCCL_NET_GDR_LEVEL 怎么设，见 <a href="note-gdr.html">GPUDirect RDMA</a>，VF 怎么切见 <a href="note-sriov.html">SR-IOV</a>。</li>
+        <li>这一页没有任何性能数字，没有实测；<code>NCCL_NET_GDR_LEVEL</code> 怎么设，见 <a href="note-gdr.html">GPUDirect RDMA</a>，VF 怎么切见 <a href="note-sriov.html">SR-IOV</a>。</li>
       </ul>
     </footer>
   </div>
