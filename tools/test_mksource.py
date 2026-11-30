@@ -8,6 +8,7 @@ import importlib.util
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 
 TOOLS = pathlib.Path(__file__).resolve().parent
@@ -70,6 +71,39 @@ class RenderSource(unittest.TestCase):
         self.assertEqual(text, raw)
 
 
+class PdfMode(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import shutil
+        if not shutil.which('gs'):
+            raise unittest.SkipTest('没有 gs')
+        cls.ps = ('%!PS\n/Helvetica findfont 12 scalefont setfont\n72 720 moveto '
+                  '(RoCEv2 is encapsulated in UDP/IP.) show\nshowpage\n')
+
+    def make_pdf(self):
+        with tempfile.NamedTemporaryFile(suffix='.ps', delete=False) as src:
+            src.write(self.ps.encode())
+            ps_path = src.name
+        with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as dst:
+            pdf_path = dst.name
+        try:
+            subprocess.run(['gs', '-q', '-dNOPAUSE', '-dBATCH', '-sDEVICE=pdfwrite',
+                            '-o', pdf_path, ps_path], check=True)
+            return pathlib.Path(pdf_path).read_bytes()
+        finally:
+            pathlib.Path(ps_path).unlink(missing_ok=True)
+            pathlib.Path(pdf_path).unlink(missing_ok=True)
+
+    def test_pdf_text_is_extractable_and_passes_checks(self):
+        text = ms.pdf_to_text(self.make_pdf())
+        self.assertIn('encapsulated in UDP/IP', text)
+        errors, body = vs.check_source(ms.render_source(URL, text, True, '2026-11-30'))
+        self.assertEqual(errors, [])
+
+    def test_form_feed_becomes_newline(self):
+        self.assertNotIn('\f', ms.pdf_to_text(self.make_pdf()))
+
+
 class Cli(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, '-I', str(TOOLS / 'mksource.py'), *args],
@@ -79,6 +113,11 @@ class Cli(unittest.TestCase):
         r = self.run_cli('only-one-arg')
         self.assertEqual(r.returncode, 2)
         self.assertIn('用法', r.stderr)
+
+    def test_raw_and_pdf_together_exit_2(self):
+        r = self.run_cli('https://example.com/x', 'out.txt', '--raw', '--pdf')
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('只能选一个', r.stderr)
 
 
 if __name__ == '__main__':

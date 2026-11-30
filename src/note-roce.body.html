@@ -228,7 +228,7 @@
       <tbody>
         <tr><td>想尽量少调网络，愿意为 RDMA 单独建一张专用网络</td><td>InfiniBand</td><td>不丢包是网络自带的行为，不需要你自己拼出来</td></tr>
         <tr><td>已有以太网交换与运维体系，想在以太网上承载 RDMA，团队能承担 PFC 与 ECN 的配置和排障</td><td>RoCE，无损</td><td>可以复用以太网设备与经验；代价是死锁、暂停风暴要自己防</td></tr>
-        <tr><td>想避开 PFC 的复杂度，能接受丢包后的重传代价</td><td>RoCE，有损</td><td>不用配 PFC；需要网卡硬件支持，并先用自己的流量实测丢包的影响</td></tr>
+        <tr><td>想避开 PFC 的复杂度，能接受丢包后的重传代价</td><td>RoCE，有损</td><td>不用配 PFC；丢包后由网卡重传，重传在网卡里做，代价取决于网卡实现，先用自己的流量实测丢包的影响</td></tr>
         <tr><td>没有 RDMA 网卡，或延迟与 CPU 开销不是瓶颈</td><td>普通以太网 TCP</td><td>网络最通用；代价是 CPU 与延迟开销高于 RDMA</td></tr>
       </tbody>
     </table>
@@ -241,12 +241,20 @@
     <footer>
       <h4>来源与口径</h4>
       <ul>
-        <li>机制与定义取自：NVIDIA 的《Introduction to InfiniBand》白皮书（链路层流控、与 TCP 的对比）与“HowTo Prevent InfiniBand Credit Loops”；NVIDIA DOCA 文档（RoCEv2 封装在 UDP/IP，目的端口 4791）；NVIDIA 的“RoCE v2 Considerations”与“Introduction to Resilient RoCE”（无损与有损两种运行方式，PFC、ECN 的作用，有损模式需要网卡硬件支持，丢包后以 NACK 触发重传）；DCQCN 论文（Zhu 等，SIGCOMM 2015）。</li>
-        <li>实测与现场经验取自：微软《RDMA over Commodity Ethernet at Scale》（SIGCOMM 2016）的活锁实验（两台服务器经一台交换机，每 256 个包丢 1 个，约 0.4%）、死锁与对策；Meta《RDMA over Ethernet for Distributed AI Training at Meta Scale》（SIGCOMM 2024）及其工程博客，两套集群各约 2.4 万块 GPU、400 Gbps 接入，关闭 DCQCN 的结论来自它们自己的拓扑与流量。这些数字只用来说明现象，不是本页的前提。</li>
-        <li>活锁实验用的是当年那家网卡的实现，现在的网卡是否仍然如此，取决于具体型号；本页只用它说明“丢包代价取决于网卡的重传实现”。</li>
-        <li>死锁一节的环形图是示意：环的形状取自微软论文对四台交换机死锁的描述（原文记作 T1、La、T0、Lb，暂停帧在它们之间连成一个环），图里的 A、B、C、D 对应其中四台，不含原文的端口与流量细节；“InfiniBand 的信用环是同一个形状”依据 NVIDIA 文档对信用环的定义：逻辑环上的链路背压可能造成死锁。</li>
-        <li>“怎么挑”一节的倾向，以及“越往左配得越少”的总结，是依据上面的机制做的归纳，不是出处里的原话。表里“信用耗尽，上游自然停发”是对信用流控的转述。</li>
-        <li>范围：本页比较后端网络的三类方案；iWARP、Ultra Ethernet 等没有展开；各厂商交换机的具体配置命令不在本页内；表格中没有性能数字。</li>
+        <li>以下资料均为 2026-11-30 取用：NVIDIA 文档取《Introduction to InfiniBand for End Users》Rev 1.90、《IB vs Ethernet Clustering》编号 100、《Deploying QoS in InfiniBand based Data Center Networks》Rev 1.0 与 MLNX_OFED 23.10 LTS；微软论文取 SIGCOMM 2016 版；DCQCN 论文取 SIGCOMM 2015 版；Meta 博客发布于 2024-08-05。</li>
+        <li><a href="https://docs.nvidia.com/networking/display/mlnxofedv23102131201lts/rdma-over-converged-ethernet-roce">《RDMA over Converged Ethernet (RoCE)》</a>：RDMA 是网卡直接读写对端内存、无需 CPU 参与，传输协议由网卡硬件执行；RoCEv2 把 RDMA 封装进 UDP/IP，目的端口 4791；无损的正常做法是用 PFC，并要在路径上所有端点与交换机启用。</li>
+        <li><a href="https://network.nvidia.com/pdf/whitepapers/IB_Intro_WP_190.pdf">《Introduction to InfiniBand for End Users》</a>：InfiniBand 用基于信用的链路层流控，接收端给发送端信用，没有缓冲就不发。</li>
+        <li><a href="https://network.nvidia.com/pdf/whitepapers/IB_vs_Ethernet_Clustering_WP_100.pdf">《IB vs Ethernet Clustering》</a>：以太网会因缓冲溢出丢包，InfiniBand 的链路层则不因缓冲溢出丢包，两者相对照。</li>
+        <li><a href="https://network.nvidia.com/pdf/whitepapers/deploying_qos_wp_10_19_2005.pdf">《Deploying QoS in InfiniBand based Data Center Networks》</a>：信用流控按虚拟通道（VL）分别进行；InfiniBand 设计上不靠丢包，数据要接收端广播有缓冲才发。</li>
+        <li><a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2016/11/rdma_sigcomm2016.pdf">《RDMA over Commodity Ethernet at Scale》</a>：PFC 按优先级暂停，PG 缓冲超过阈值就生成针对该优先级的暂停帧；死锁的起因是 ARP 表有条目而 MAC 表无条目，交换机把发往这类目标的无损包泛洪到所有端口，四台交换机之间的暂停帧连成环，且重启所有服务器也不消失；对策之一是把优先级从 VLAN 标签改到 DSCP，之二是 ARP 条目不完整时直接丢弃无损包。</li>
+        <li><a href="https://conferences.sigcomm.org/sigcomm/2015/pdf/papers/p523.pdf">《Congestion Control for Large-Scale RDMA Deployments》</a>：DCQCN 是为大规模 RDMA 部署提出的、跑在网卡上的拥塞控制方案；ECN 标记阈值须设在 PFC 阈值触发之前 DCQCN 才有效，ECN 是出队列阈值、PFC 是入队列阈值。</li>
+        <li><a href="https://docs.nvidia.com/networking/display/mlnxofedv23102131201lts/nvidia-sm">《NVIDIA SM》</a>：NVIDIA 文档讲信用环的拓扑与路由要避免成环。</li>
+        <li><a href="https://engineering.fb.com/2024/08/05/data-center-engineering/roce-network-distributed-ai-training-at-scale/">《RoCE networks for distributed AI training at scale》</a>：Meta 在 RoCE 上先上 DCQCN 后关闭，只留 PFC，靠接收端控制节奏。</li>
+        <li>活锁实验用的是当年那家网卡的实现，现在的网卡是否仍然如此，取决于具体型号；这一页只用它说明「丢包代价取决于网卡的重传实现」。</li>
+        <li>文中微软活锁实验（两台服务器经一台交换机，每 256 个包丢 1 个，约 0.4%）与 Meta 集群的规模与 400 Gbps 接入（页面用它说明两套都建了，数字出自二手转述）只用来说明现象，不是这一页的前提。</li>
+        <li>死锁一节的环形图是示意：环的形状取自微软论文对四台交换机死锁的描述（原文记作 T1、La、T0、Lb，暂停帧在它们之间连成一个环），图里的 A、B、C、D 对应其中四台，不含原文的端口与流量细节；「InfiniBand 的信用环是同一个形状」依据 NVIDIA SM 文档的 UPDN 路由：它专为防子网环路中的死锁而设，环是两种机制共同的危险形状。</li>
+        <li>「怎么挑」一节的倾向，以及「越往左配得越少」的总结，是依据上面的机制做的归纳，不是出处里的原话。表里「信用耗尽，上游自然停发」是对信用流控的转述。</li>
+        <li>范围：这一页比较后端网络的三类方案；iWARP、Ultra Ethernet 等没有展开；各厂商交换机的具体配置命令不在这一页内；表格中没有性能数字。</li>
       </ul>
     </footer>
   </div>
