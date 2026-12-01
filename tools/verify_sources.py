@@ -20,6 +20,9 @@
                         <正文字节>
                     sha256 是 --- 之后正文字节的哈希（不含头部，避免自引用）。
                     sources/ 下的普通文件（不以 . 开头）全部检查头部与哈希。
+                    格式 2（ADR-0019）多四个头字段：格式: 2 / HTTP状态: 200 / 原始sha256 / 去噪；
+                    缺「格式」按 v1 处理，不查新字段。旁边的 <文件>.raw / .head / .ver 是附属文件，
+                    不当原文检查；有 .raw 时核对其字节哈希等于 原始sha256。
 
 归一化（只做这一条）：首尾空白去掉，连续空白（含换行）折成一个空格；
 全半角标点不归一，大小写不归一。摘录在归一化后的正文中做子串匹配。
@@ -41,6 +44,8 @@ REQUIRED_COLS = ['论断', '类型', '出处', '取用日期', '版本或配置'
 TYPES = {'官方文档', '实测', '二手'}
 # 摘录归一化后的最小字符数。太短的片段几乎必然命中原文，等于没核对。取值待 kitsnail 确认。
 MIN_QUOTE_CHARS = 8
+# 原文旁的附属文件（原始字节、响应头、版本证据），不当作落盘原文检查。
+SIDECARS = ('.raw', '.head', '.ver')
 HEX64 = re.compile(r'^[0-9a-fA-F]{64}$')
 ESC_PIPE = '\x00'
 
@@ -97,12 +102,30 @@ def check_source(data):
         errors.append(f'sha256 不是 64 位十六进制：{digest!r}')
     elif hashlib.sha256(body).hexdigest() != digest.lower():
         errors.append('sha256 与正文字节不一致')
+    errors += check_v2_fields(fields)
     try:
         text = body.decode('utf-8')
     except UnicodeDecodeError:
         errors.append('正文不是 UTF-8')
         text = None
     return errors, text
+
+
+def check_v2_fields(fields):
+    """头部有「格式」字段时按 v2 检查新字段；没有则是 v1，不查（旧文件不回改，ADR-0019）。"""
+    if '格式' not in fields:
+        return []
+    if fields['格式'] != '2':
+        return [f'格式 只认 2（缺省为 v1）：{fields["格式"]!r}']
+    errors = []
+    if fields.get('HTTP状态') != '200':
+        errors.append(f'HTTP状态 必须是 200：{fields.get("HTTP状态")!r}')
+    raw_digest = fields.get('原始sha256', '')
+    if not HEX64.match(raw_digest):
+        errors.append(f'原始sha256 缺失或不是 64 位十六进制：{raw_digest!r}')
+    if not fields.get('去噪'):
+        errors.append('头部缺少 去噪')
+    return errors
 
 
 def valid_date(s):
@@ -175,9 +198,15 @@ def verify_topic(topic):
     texts, bad_sources = {}, set()
     if sources_dir.is_dir():
         for path in sorted(sources_dir.iterdir()):
-            if not path.is_file() or path.name.startswith('.'):
+            if not path.is_file() or path.name.startswith('.') or path.name.endswith(SIDECARS):
                 continue
-            errors, text = check_source(path.read_bytes())
+            data = path.read_bytes()
+            errors, text = check_source(data)
+            raw_path = path.with_name(path.name + '.raw')
+            if raw_path.is_file():
+                want = split_source(data)[0].get('原始sha256', '').lower()
+                if want and hashlib.sha256(raw_path.read_bytes()).hexdigest() != want:
+                    errors.append(f'{raw_path.name} 的字节哈希与头部 原始sha256 不一致')
             for e in errors:
                 problems.append(f'sources/{path.name}: {e}')
             if errors or text is None:
