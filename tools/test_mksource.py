@@ -104,6 +104,98 @@ class PdfMode(unittest.TestCase):
         self.assertNotIn('\f', ms.pdf_to_text(self.make_pdf()))
 
 
+PAGE = ('<html><head><title>Pods | Kubernetes</title><meta name="docsearch:version" content="v1.37">'
+        '</head><body><nav><a href="/docs/v1.36/">v1.36</a><a href="#2.1">2.1</a>'
+        '<select><option value="/v1.35/">v1.35</option></select></nav>'
+        '<main><p>This feature is stable since Kubernetes v1.20.</p></main></body></html>')
+
+
+class RenderSourceV2(unittest.TestCase):
+    META = {'http_status': '200', 'raw_sha256': 'a' * 64, 'denoise': 'full/1'}
+
+    def test_v2_header_fields_and_body_hash_unchanged(self):
+        v1 = ms.render_source(URL, HTML, False, '2026-11-30')
+        v2 = ms.render_source(URL, HTML, False, '2026-11-30', self.META)
+        f1, b1, _ = vs.split_source(v1)
+        f2, b2, _ = vs.split_source(v2)
+        self.assertEqual(b1, b2)
+        self.assertEqual(f1['sha256'], f2['sha256'])
+        self.assertEqual((f2['格式'], f2['HTTP状态'], f2['原始sha256'], f2['去噪']),
+                         ('2', '200', 'a' * 64, 'full/1'))
+
+    def test_v2_output_passes_checks(self):
+        blob = ms.render_source(URL, HTML, False, '2026-11-30', self.META)
+        self.assertEqual(vs.check_source(blob)[0], [])
+
+
+class ExtractVersions(unittest.TestCase):
+    def test_collects_title_meta_selector_and_self_claim(self):
+        text = ms.extract_versions(PAGE, 'This feature is stable since Kubernetes v1.20.\n')
+        self.assertIn('title: Pods | Kubernetes', text)
+        self.assertIn('meta[docsearch:version]: v1.37', text)
+        self.assertIn('v1.36', text)
+        self.assertIn('v1.35', text)
+        self.assertIn('正文自称: This feature is stable since Kubernetes v1.20.', text)
+
+    def test_fragment_anchors_are_not_versions(self):
+        self.assertNotIn('2.1', ms.extract_versions(PAGE, '').split('版本选择器')[1])
+
+    def test_self_claims_capped_at_six(self):
+        body = ''.join(f'Supported for Kubernetes v1.{i}\n' for i in range(20))
+        self.assertEqual(ms.extract_versions('<html></html>', body).count('正文自称:'), 6)
+
+    def test_is_deterministic(self):
+        self.assertEqual(ms.extract_versions(PAGE, 'x'), ms.extract_versions(PAGE, 'x'))
+
+
+class MainOffline(unittest.TestCase):
+    def run_main(self, argv, data=HTML.encode(), code='200', head='HTTP/2 200\r\netag: "x"\r\n'):
+        old = ms.fetch
+        ms.fetch = lambda url: (code, data, head)
+        try:
+            return ms.main(argv)
+        finally:
+            ms.fetch = old
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = pathlib.Path(tmp.name)
+        self.out = self.dir / 'a.txt'
+
+    def test_writes_txt_raw_head_ver(self):
+        self.assertEqual(self.run_main([URL, str(self.out)]), 0)
+        raw = pathlib.Path(str(self.out) + '.raw').read_bytes()
+        self.assertEqual(raw, HTML.encode())
+        self.assertIn('etag', pathlib.Path(str(self.out) + '.head').read_text())
+        self.assertTrue(pathlib.Path(str(self.out) + '.ver').exists())
+        fields, body, _ = vs.split_source(self.out.read_bytes())
+        import hashlib
+        self.assertEqual(fields['原始sha256'], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(fields['格式'], '2')
+        self.assertEqual(fields['去噪'], 'full/1')
+
+    def test_raw_mode_has_no_ver_and_other_denoise_tag(self):
+        self.assertEqual(self.run_main([URL, str(self.out), '--raw'], data=b'# t\n'), 0)
+        self.assertFalse(pathlib.Path(str(self.out) + '.ver').exists())
+        self.assertEqual(vs.split_source(self.out.read_bytes())[0]['去噪'], 'verbatim/1')
+
+    def test_non_200_writes_nothing(self):
+        self.assertEqual(self.run_main([URL, str(self.out)], code='404'), 3)
+        self.assertEqual(list(self.dir.iterdir()), [])
+
+    def test_sidecar_only_leaves_txt_untouched(self):
+        self.out.write_bytes(b'OLD')
+        self.assertEqual(self.run_main([URL, str(self.out), '--sidecar-only']), 0)
+        self.assertEqual(self.out.read_bytes(), b'OLD')
+        self.assertTrue(pathlib.Path(str(self.out) + '.raw').exists())
+        self.assertTrue(pathlib.Path(str(self.out) + '.head').exists())
+        self.assertTrue(pathlib.Path(str(self.out) + '.ver').exists())
+
+    def test_sidecar_only_without_existing_txt_is_error(self):
+        self.assertEqual(self.run_main([URL, str(self.out), '--sidecar-only']), 2)
+
+
 class Cli(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run([sys.executable, '-I', str(TOOLS / 'mksource.py'), *args],

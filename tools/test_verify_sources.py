@@ -251,6 +251,66 @@ class VerifyTopicTest(TopicCase):
         self.assertEqual(len(row_problems), 2, problems)
 
 
+def source_v2(body=SRC_BODY, raw=b'<html>raw</html>', **over):
+    """格式 2 的原文：多四个头字段。over 可覆盖或用 None 删除某个字段。"""
+    data = body.encode('utf-8')
+    f = {'URL': SRC_URL, '抓取日期': '2026-11-29', 'sha256': hashlib.sha256(data).hexdigest(),
+         '格式': '2', 'HTTP状态': '200', '原始sha256': hashlib.sha256(raw).hexdigest(),
+         '去噪': 'full/1'}
+    f.update(over)
+    head = ''.join(f'{k}: {v}\n' for k, v in f.items() if v is not None)
+    return head.encode('utf-8') + b'---\n' + data
+
+
+class FormatV2Test(TopicCase):
+    NOTES = table([row()])
+
+    def test_v2_header_passes(self):
+        self.assertPass(self.problems(notes=self.NOTES, sources={'spec.txt': source_v2()}))
+
+    def test_v1_without_format_field_still_passes(self):
+        self.assertPass(self.problems(notes=self.NOTES, sources={'spec.txt': source()}))
+
+    def test_unknown_format_is_reported(self):
+        p = self.problems(notes=self.NOTES, sources={'spec.txt': source_v2(格式='3')})
+        self.assertFailsWith(p, '格式')
+
+    def test_v2_requires_http_200(self):
+        p = self.problems(notes=self.NOTES, sources={'spec.txt': source_v2(HTTP状态='404')})
+        self.assertFailsWith(p, 'HTTP状态')
+        p = self.problems(notes=self.NOTES, sources={'spec.txt': source_v2(HTTP状态=None)})
+        self.assertFailsWith(p, 'HTTP状态')
+
+    def test_v2_requires_raw_sha256_hex64(self):
+        p = self.problems(notes=self.NOTES, sources={'spec.txt': source_v2(原始sha256='abc')})
+        self.assertFailsWith(p, '原始sha256')
+        p = self.problems(notes=self.NOTES, sources={'spec.txt': source_v2(原始sha256=None)})
+        self.assertFailsWith(p, '原始sha256')
+
+    def test_v2_requires_denoise_field(self):
+        p = self.problems(notes=self.NOTES, sources={'spec.txt': source_v2(去噪=None)})
+        self.assertFailsWith(p, '去噪')
+
+
+class SidecarTest(TopicCase):
+    NOTES = table([row()])
+
+    def test_sidecars_are_not_checked_as_sources(self):
+        raw = b'<html>raw</html>'
+        srcs = {'spec.txt': source_v2(raw=raw), 'spec.txt.raw': raw,
+                'spec.txt.head': b'HTTP/2 200\r\n', 'spec.txt.ver': b'title: x\n'}
+        problems, _c, n = vs.verify_topic(self.topic(notes=self.NOTES, sources=srcs))
+        self.assertEqual(problems, [])
+        self.assertEqual(n, 1)
+
+    def test_raw_sidecar_hash_must_match_header(self):
+        srcs = {'spec.txt': source_v2(raw=b'<html>raw</html>'), 'spec.txt.raw': b'tampered'}
+        self.assertFailsWith(self.problems(notes=self.NOTES, sources=srcs), '原始sha256', '.raw')
+
+    def test_missing_raw_sidecar_is_allowed(self):
+        self.assertPass(self.problems(notes=self.NOTES, sources={'spec.txt': source_v2()}))
+
+
 class CliTest(TopicCase):
     script = TOOLS / 'verify_sources.py'
 
